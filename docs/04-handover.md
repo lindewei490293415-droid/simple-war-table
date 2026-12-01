@@ -40,7 +40,7 @@
 | `simple-server` | `68d849b` | 框架/gate/stream/battle_orch/存储（含产品仓指针） |
 | `simple-battle-go` | `3315a5b` | battle-service/worldsim/gateway + SKRP2 回放消费 |
 | `simple-art` | `eb468d4` | battle3d/arena3d/heroes3d |
-| `simple-client` | `40708d8` | Go 串流库/Fyne |
+| `simple-client` | `cc36dfb` | Go 串流库/Fyne + 公共 `pkg/gateclient`/`pkg/streamclient`（D14） |
 | `simple-protocols` | `39a8254` | 协议 |
 | `simple-xlsgen` | `71a566c` | 配置表工具链 |
 
@@ -53,7 +53,7 @@
    - `bridge/` 启动时转码 `go_replay_920.skrp`，动态提供 `server_replay_data.js`；
    - `web/` iframe + HUD；20 单位/295 帧、零错误、canvas 全亮。
 3. **P0.2 BFF 登录/世界**（下一步）：
-   - 上游 `simple-client` 暴露公共包（登录 + stream；D14）；
+   - 公共包已就绪（`simple-client cc36dfb`：login + stream）；
    - `bridge/` 登录 gate、连 gateway、WS 推 world；
    - gate 端口经 SSH 隧道到宿主机。
 4. **P0.4 6v6 真实战斗**：
@@ -98,7 +98,7 @@ cd ..
 | 风险 | 说明 | 处理 |
 |---|---|---|
 | overlay 真实编译 | 已通过 P0.1 全量编译（210 Lua）；新增依赖仍需全量编译 | 每次改动跑 `build.ps1` |
-| Go internal | BFF 不能 import `simple-client/internal`（含 pb/frame/client/stream）；P0.3 静态/回放已实现 | 登录/世界流仍需上游公共包（D4/D14） |
+| Go internal | BFF 不能 import `simple-client/internal`（含 pb/frame/client/stream）；公共包已就绪（`cc36dfb`） | 登录/世界流接入 BFF（D4/D14） |
 | battle_orch 1v1 | `OnStartBattle` 只收两个 source；`MapBattleResult` 依赖 rec.units 顺序 | 上游扩 N 单位（D9）；按 camp 稳定排序 |
 | battle3d 只离线 | P0.3 已用 BFF 动态数据文件绕过；无实时/追加 API | 实时注入留 P2（D10/D15） |
 | 世界权威 | worldsim 位置、battle_orch 战斗态 | 按 01 §2 分工，不合并 |
