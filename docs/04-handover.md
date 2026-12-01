@@ -30,7 +30,7 @@
 
 | 仓库 | SHA | 关键能力 |
 |---|---|---|
-| `simple-server` | `b5f53b2` | 框架/gate/stream/battle_orch/存储 |
+| `simple-server` | `68d849b` | 框架/gate/stream/battle_orch/存储（含产品仓指针） |
 | `simple-battle-go` | `3315a5b` | battle-service/worldsim/gateway + SKRP2 回放消费 |
 | `simple-art` | `eb468d4` | battle3d/arena3d/heroes3d |
 | `simple-client` | `40708d8` | Go 串流库/Fyne |
