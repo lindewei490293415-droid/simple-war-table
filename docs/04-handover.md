@@ -40,7 +40,7 @@
 
 | 仓库 | SHA | 关键能力 |
 |---|---|---|
-| `simple-server` | `68d849b` | 框架/gate/stream/battle_orch/存储（含产品仓指针） |
+| `simple-server` | `dda65dd` | 框架/gate/stream/battle_orch/存储（battle_orch N 单位） |
 | `simple-battle-go` | `3315a5b` | battle-service/worldsim/gateway + SKRP2 回放消费 |
 | `simple-art` | `eb468d4` | battle3d/arena3d/heroes3d |
 | `simple-client` | `cc36dfb` | Go 串流库/Fyne + 公共 `pkg/gateclient`/`pkg/streamclient`（D14） |
@@ -58,8 +58,8 @@
 3. **P0.2 BFF 登录/世界**：已完成（2026-12-01）：
    - 公共包 `cc36dfb`；`bridge/` 登录 gate、订阅 gateway `world`，WS 推 hello/关键帧/增量；
    - 浏览器 `world.html`：role 26045、72 实体、frames 4→19。
-4. **P0.4 6v6 真实战斗**（下一步）：
-   - 上游 `battle_orch` 扩 N 单位（开战入口/配对键/结果映射顺序）；
+4. **P0.4 6v6 真实战斗**（进行中）：
+   - 上游 `battle_orch` N 单位已完成（`dda65dd`：开战入口/排序后的 pair key/`rec.units` camp 排序）；
    - campaign_srv 播种 3+3、开战、读 `battle_reports`、发奖（幂等）。
 5. **布阵 + 奖励**：9×9 UI、提交阵容、结算面板。
 6. **e2e**：一键起服务 → 打一场 → battle3d → 浏览器验收 → 截图/指标。
@@ -104,7 +104,7 @@ cd ..
 |---|---|---|
 | overlay 真实编译 | 已通过 P0.1 全量编译（210 Lua）；新增依赖仍需全量编译 | 每次改动跑 `build.ps1` |
 | Go internal | 公共包已就绪（`cc36dfb`），BFF 已接入 gate/world 流 | 后续 battle/profile 复用（D4/D14） |
-| battle_orch 1v1 | `OnStartBattle` 只收两个 source；`MapBattleResult` 依赖 rec.units 顺序 | 上游扩 N 单位（D9）；按 camp 稳定排序 |
+| battle_orch 1v1 | 已扩 N 单位（`dda65dd`）；`rec.units` 按 camp/source 排序，`MapBattleResult` 映射对齐 | campaign_srv 播种/开战/读战报 |
 | battle3d 只离线 | P0.3 已用 BFF 动态数据文件绕过；无实时/追加 API | 实时注入留 P2（D10/D15） |
 | gate 在容器 | 20031 未映射到宿主机 | 本地 SSH 隧道（见 §5 / `bridge/README.md`） |
 | 世界权威 | worldsim 位置、battle_orch 战斗态 | 按 01 §2 分工，不合并 |

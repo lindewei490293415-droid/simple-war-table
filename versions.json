@@ -3,7 +3,7 @@
   "updated": "2026-12-01",
   "note": "submodules under upstream/ pin the exact commits; this file is the human-readable summary",
   "upstream": {
-    "simple-server": "68d849b",
+    "simple-server": "dda65dd",
     "simple-battle-go": "3315a5b",
     "simple-art": "eb468d4",
     "simple-client": "cc36dfb",
