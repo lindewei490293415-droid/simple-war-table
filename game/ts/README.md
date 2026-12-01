@@ -6,15 +6,15 @@
 - 不放框架/战斗/世界能力：那些在 `upstream/`。
 - 不直接 import `upstream/simple-server/logic/ts/src`（tslua rootDir 限制）；用 overlay。
 
-## 结构（建议）
+## 结构
 
 ```text
 game/ts/src/
 ├─ core/                 # 零运行时依赖的纯逻辑（Node 可直测）
-│  ├─ stage_core.ts      # 关卡/阵容校验/奖励计算
+│  ├─ stage_core.ts      # 关卡/阵容校验/奖励计算（待实现）
 │  └─ ...
 └─ service/
-   └─ campaign_srv.ts    # ServiceApp 装配：Mongo、RPC、worldsim/battle_orch 调用
+   └─ campaign_srv.ts    # P0.1 hello；后续接 Mongo/RPC/worldsim/battle_orch
 ```
 
 - `core` 不允许 import skynet/sngo/db；用纯函数 + 注入。
@@ -25,17 +25,20 @@ game/ts/src/
 
 见 [docs/02-repo-and-build.md](../../docs/02-repo-and-build.md)：
 
-- `build/ts/src/{framework,game}` 共同根；tslua 编译；
+- `build.ps1` 复制上游 `src/{framework,pb,service,share}` + `game` 到共同根，tslua 编译；
 - `build/lua/game/**` 部署到运行时 `logic/lua/game/**`；
 - 服务配置 `start = "game/service/campaign_srv.lua"`。
 
-## 第一个任务
+```powershell
+powershell -NoProfile -File build.ps1
+powershell -NoProfile -File deploy\dev.ps1 -Action all
+```
 
-`campaign_srv` hello：
+## P0.1 已实现（2026-12-01）
 
-1. 继承 `ServiceApp`，启动打日志；
-2. import 一个 framework 模块（验证 overlay 的运行时解析）；
-3. 能连 Mongo / 读一个配置；
-4. 在容器里用上游 `logic/lua` + `build/lua/game` 启动成功。
+`campaign_srv` hello 已跑通：
 
-> 真实 framework 全量 overlay 编译通过，是 P0.1 的硬判据。
+1. 继承 `ServiceApp`，启动打 `BOOT_OK` / `CAMPAIGN_READY`；
+2. import `framework/skynet`、`framework/core/logger`，验证 overlay 运行时解析；
+3. 读取 `campaign_hello` 配置（`deploy/config/campaign.ini`）；
+4. 在 gsvip 容器用上游 `logic/lua` + `build/lua/game` 启动成功。

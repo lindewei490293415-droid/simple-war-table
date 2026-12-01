@@ -1,0 +1,5 @@
+#!/bin/bash
+. $(dirname $0)/env
+cd $G_SCRIPT_DIR
+echo "start campaign: server_root = ${G_SERVER_ROOT}, script_dir = ${G_SCRIPT_DIR}"
+exec ${G_SERVER_ROOT}/engine/skynet ${G_SERVER_ROOT}/config/campaign.ini

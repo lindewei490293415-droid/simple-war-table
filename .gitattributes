@@ -1,3 +1,5 @@
+.gitattributes text eol=lf
+
 * text=auto
 
 *.md text eol=crlf
@@ -10,6 +12,10 @@
 *.json text eol=lf
 *.yml text eol=lf
 *.yaml text eol=lf
+
+# Container-facing scripts/configs: LF even on Windows checkouts.
+deploy/launcher/* text eol=lf
+deploy/config/*.ini text eol=lf
 
 *.glb binary
 *.skrp binary

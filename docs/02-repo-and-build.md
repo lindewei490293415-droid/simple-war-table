@@ -46,38 +46,49 @@ tslua 的 `rootDir` 只接受同一棵树内的源文件。实测：从项目 `r
 但**共同根目录**可以编译：把两棵树放进同一个 `rootDir`，tslua 会输出
 `__MODULE__.Import("framework.foo")`，运行时解析到上游 Lua。实测通过。
 
-### 3.2 构建步骤（脚本待实现）
+### 3.2 构建步骤（`build.ps1` 已实现）
 
 ```text
 build/
 ├─ ts/
 │  ├─ src/
-│  │  ├─ framework/...   ← upstream/simple-server/logic/ts/src（junction/copy）
-│  │  └─ game/...        ← game/ts/src（junction/copy）
-│  ├─ types/all          ← upstream/simple-server/logic/ts/src/types
-│  └─ tsconfig.json      ← rootDir ./src, paths {"*":["./src/*"]}, outDir ../lua, tstl
+│  │  ├─ framework/...   ← upstream src（复制）
+│  │  ├─ pb/...          ← upstream pb/gen（ServiceApp 依赖）
+│  │  ├─ service/...     ← upstream service（ServiceApp 在 service/framework）
+│  │  ├─ share/...       ← upstream share 源（xls/logger 类型）
+│  │  └─ game/...        ← game/ts/src
+│  ├─ types/all          ← upstream logic/ts/types
+│  └─ tsconfig.tslua-go.json ← 与上游同配置
 └─ lua/
-   ├─ framework/...      # 生成但不部署（运行时用上游那份）
+   ├─ framework/... pb/... service/... share/...  # 生成但不部署
    └─ game/...           # 部署到运行时 logic/lua/game/**
 ```
 
 要点：
 
+- 只复制 `framework+game` 会缺 `service/framework/service_app`、`pb/gen`、`share/lib/xls`；
+  `build.ps1` 复制上游整个 `logic/ts/src`，保证首次编译就是真实 framework 全量编译。
 - 每次构建前清空 `build/`（不用 tslua 增量缓存，避免跨模块 self 参数陷阱）。
-- `tsconfig` 的 `paths`、`types`、`tstl` 与 `upstream/simple-server/logic/ts/tsconfig.tslua-go.json`
-  保持一致（`luaTarget 5.3`、`noImplicitSelf` 等）。
-- 工具链：用 `upstream/simple-server/toolchains/tslua/tslua-go.exe`（或共享路径）；
-  构建前核对版本。
+- 工具链自动探测：`-Toolchain` / `TSLUA_GO` / `upstream/simple-server/toolchains/...`
+  / 本机共享路径；构建前打印并核对版本。
 - 产物只部署 `build/lua/game/**`；框架 Lua 来自上游的 `logic/lua`，两者必须同一 pin。
-- 服务配置（`config/campaign.ini` 之类的产品配置）：
+- 服务配置（`deploy/config/campaign.ini`）：
   `start = "game/service/campaign_srv.lua"`，`lualoader = "boot/loader.lua"`，
   `lua_path/luaservice` 沿用上游；游戏模块通过 `__MODULE__.Import` 解析。
+
+```powershell
+powershell -NoProfile -File build.ps1
+powershell -NoProfile -File deploy\dev.ps1 -Action all
+```
 
 ### 3.3 最小验收（M0）
 
 1. 写一个 `hello` 服务，import 一个 framework 模块，启动并打日志。
 2. 真实 framework 全量第一次 overlay 编译通过（这是 M0 的硬判据，探针只验证机制）。
 3. 用上游 `logic/lua` + `build/lua/game` 启动服务成功。
+
+> 2026-12-01 已通过：tslua `7.1.0+da9ae99` 全量编译 210 个 Lua；容器日志
+> `[CAMPAIGN] BOOT_OK`、`hello OnInit value=overlay`、`CAMPAIGN_READY`。
 
 > 如果真实 framework 的 overlay 编译出现无法短期解决的依赖环，退路是把
 > `campaign_srv` 暂放 `simple-server/service/game_*`，产品仓仍保留内容/客户端/部署；
@@ -95,7 +106,7 @@ build/
   `battle:<id>`；同时提供 `GET /api/battle/:id/meta`。
 - **静态资源**：`/` → `web/`；`/art/**` → 上游 `simple-art` 资产。
 
-依赖：`simple-client` 的公共 `streamclient` 包（D4，需上游先加；不能 import `internal`）。
+依赖：上游公共包（登录 + stream；D4/D14），禁止 import `simple-client/internal/**`。
 
 ## 5. Web 客户端（`web/`）
 
@@ -159,9 +170,9 @@ build/
 
 ## 10. 风险
 
-- overlay 真实 framework 首次编译（types/paths/share junction）可能需迭代 → M0 先做。
+- overlay 真实 framework 首次编译已通过（P0.1，210 Lua）；后续新增依赖仍需全量编译验证。
 - submodule 嵌套（simple-server 的 protocols/skynet、simple-client 的 protocols）要
   `git submodule update --init --recursive`。
-- Go internal 规则：BFF 依赖上游公开 `streamclient`，否则只能把 bridge 放 simple-client。
+- Go internal 规则：BFF 依赖上游公共包（登录 + stream，D14），否则只能把 bridge 放 simple-client。
 - battle3d 实时/嵌入 API 与 SKRP2 Flush 需要上游小改；不要用复制规避。
 - 两条 CI（能力仓/产品仓）都要维护；产品 e2e 是唯一可信验收。

@@ -1,7 +1,7 @@
 # simple-war-table
 
 > **WAR TABLE · 3D 远征** —— 基于 `simple-*` 技术栈的可玩 3D SLG 竖切。
-> 当前阶段：**设计/交接**（尚无运行代码；上游能力仓已钉版本）。
+> 当前阶段：**P0.1 overlay hello 已跑通**（campaign_srv 最小服务；上游能力仓已钉版本）。
 
 ## 这是什么
 
@@ -76,6 +76,17 @@ git submodule update --init --recursive
 2. 再读 [docs/02-repo-and-build.md](docs/02-repo-and-build.md)（overlay/BFF/客户端边界）。
 3. 环境：Docker `gsvip`、Node 18+、Go 1.22+、tslua 工具链（见 handover）。
 4. 第一个里程碑：**P0 3D 战役**（布阵 + 真实 6v6 战斗 + battle3d + 奖励）。
+
+## 快速验证（P0.1）
+
+```powershell
+powershell -NoProfile -File build.ps1
+powershell -NoProfile -File deploy\dev.ps1 -Action all
+```
+
+- `build.ps1`：overlay 全量编译（上游 `src/{framework,pb,service,share}` + `game`）。
+- `deploy\dev.ps1`：`build|sync|start|stop|restart|status|all`，经 SSH 同步到容器 `gsvip`。
+- 成功标志：容器日志出现 `[CAMPAIGN] BOOT_OK` 与 `CAMPAIGN_READY`。
 
 ## 纪律
 

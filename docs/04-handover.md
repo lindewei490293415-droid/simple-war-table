@@ -1,8 +1,8 @@
 # 04 · 交接（2026-12-01）
 
 > 新会话请先读完本文，再读 [02-repo-and-build.md](02-repo-and-build.md) 与
-> [05-decisions.md](05-decisions.md)。本仓目前**没有运行代码**，只有设计/交接文档与
-> 上游 submodule。
+> [05-decisions.md](05-decisions.md)。本仓已有 **P0.1 运行代码**（`campaign_srv` hello +
+> overlay 构建/部署脚本），其余能力仍在 `upstream/`。
 
 ## 1. 本轮做了什么
 
@@ -13,18 +13,21 @@
 2. 确认仓库前提：
    - 新建 **`simple-war-table`** 产品/装配仓（不是 monorepo/fork）。
    - 游戏逻辑用 **overlay**（共同根）编译，留在产品仓。
-   - BFF 用上游 **公共 `streamclient`** 包（不 import `internal`）。
+   - BFF 用上游 **公共包（login + stream）**（不 import `internal`；D14）。
 3. 建仓：目录骨架、README/AGENTS、设计文档、`versions.json`、六个上游 submodule。
+4. P0.1 overlay hello 跑通（2026-12-01）：
+   - `build.ps1`：复制上游 `src/{framework,pb,service,share}` + 本仓 `game`，tslua 全量编译；
+   - `campaign_srv` hello + `deploy/dev.ps1`（build/sync/start/stop/status）在 `gsvip` 启动。
 
 ## 2. 当前状态
 
 | 项 | 状态 |
 |---|---|
-| 运行代码 | **无**（P0 未开始） |
+| 运行代码 | **P0.1 `campaign_srv` hello**（其余未开始） |
 | 设计/交接文档 | 完成（本目录） |
 | 上游 submodule | 已钉（见 `versions.json` / `git submodule status`） |
-| overlay 构建脚本 | 未实现（机制已探针验证） |
-| BFF / Web / campaign_srv | 未实现 |
+| overlay 构建脚本 | 已实现 `build.ps1`（全量 210 Lua；tslua `7.1.0+da9ae99`） |
+| BFF / Web | 未实现；`campaign_srv` 仅 hello |
 
 ## 3. 上游 pin（2026-12-01）
 
@@ -41,20 +44,17 @@
 
 ## 4. 下一步（严格按顺序）
 
-1. **overlay hello**：
-   - 建 `build/` 生成脚本：`upstream/simple-server/logic/ts/src` + `game/ts/src` → 共同根；
-   - 写 `game/ts/src/service/campaign_srv.ts`（最小 ServiceApp，import 一个 framework 模块）；
-   - tslua 全量编译；把 `build/lua/game/**` 部署到运行时 `logic/lua/game/**`；
-   - 起服务成功（M0 硬判据：真实 framework 编译通过）。
-2. **BFF 登录/世界**：
-   - 上游 `simple-client` 暴露公共 `streamclient`（或先临时把 bridge 放 simple-client）；
-   - `bridge/` 登录 gate、连 gateway、WS 推 world；
-   - 最小浏览器页能收关键帧/增量。
-3. **battle3d 静态回放**：
-   - 用一份真实 `.skrp`（battle-service `--replay-dir`）跑 `simple-art/tools/server_replay.mjs`；
+1. **overlay hello**：已完成（2026-12-01，见 §1/§2）。
+2. **P0.3 battle3d 静态回放**（下一步）：
+   - 用 `go_replay_920.skrp` 跑 `simple-art/tools/server_replay.mjs`；
+   - BFF/静态服务器动态提供 `server_replay_data.js`（D15）；
    - `web/` iframe 打开 battle3d，确认全帧/零异常。
-4. **6v6 真实战斗**：
-   - 上游 `battle_orch` 支持 N 单位（`BuildTeams` 已支持，改开战入口/持有-释放）；
+3. **P0.2 BFF 登录/世界**：
+   - 上游 `simple-client` 暴露公共包（登录 + stream；D14）；
+   - `bridge/` 登录 gate、连 gateway、WS 推 world；
+   - gate 端口经 SSH 隧道到宿主机。
+4. **P0.4 6v6 真实战斗**：
+   - 上游 `battle_orch` 扩 N 单位（开战入口/配对键/结果映射顺序）；
    - campaign_srv 播种 3+3、开战、读 `battle_reports`、发奖（幂等）。
 5. **布阵 + 奖励**：9×9 UI、提交阵容、结算面板。
 6. **e2e**：一键起服务 → 打一场 → battle3d → 浏览器验收 → 截图/指标。
@@ -63,28 +63,40 @@
 
 - Docker Desktop + 容器 `gsvip`（Exited 不是坏了，`docker start gsvip`）。
 - Node 18+（建议 24）、Go 1.22+、PowerShell 5.1、OpenSSH。
-- tslua 工具链：`upstream/simple-server/toolchains/tslua/tslua-go.exe`
-  （不入库；用 `shell/setup_toolchain.cmd` 同步并核对版本）。
+- tslua 工具链：`upstream/simple-server/toolchains/` 不入库；本机用
+  `F:\workspace\github\simple-server\toolchains\tslua\tslua-go.exe`（`7.1.0+da9ae99`）。
+  `build.ps1` 自动探测，也可用 `-Toolchain` / `TSLUA_GO` 指定。
 - 端口（参考）：gate 20031、stream 20035、battle 50051/ops 50052、
   worldsim 50060/50061、gateway 50062/50063、battle_orch 20037/21037。
 - 数据库：Mongo/Redis/etcd 按上游 `config/*.ini`；演示可复用现有实例。
+- 容器：`/app/simple-server` 是运行时底座；`logic/lua/game` 初始不存在，由 `deploy/dev.ps1` 同步。
+- 开发命令（SSH key `D:/ssh_key/id_rsa`，端口 1000）：
+
+```powershell
+powershell -NoProfile -File build.ps1
+powershell -NoProfile -File deploy\dev.ps1 -Action all
+powershell -NoProfile -File deploy\dev.ps1 -Action status
+powershell -NoProfile -File deploy\dev.ps1 -Action stop
+```
 
 ## 6. 已知风险 / 阻塞
 
 | 风险 | 说明 | 处理 |
 |---|---|---|
-| overlay 真实编译 | 探针只验证机制；真实 framework 的 share/types/paths 可能需迭代 | P0.1 第一件事；失败退路见 02 §3.3 |
-| Go internal | BFF 不能 import `simple-client/internal` | 上游加公共 `streamclient`（D4） |
-| battle_orch 1v1 | `OnStartBattle` 只收两个 source | 上游扩 N 单位（D9） |
-| battle3d 只离线 | 无实时/注入 API | 上游加 API + SKRP2 Flush（D10） |
+| overlay 真实编译 | 已通过 P0.1 全量编译（210 Lua）；新增依赖仍需全量编译 | 每次改动跑 `build.ps1` |
+| Go internal | BFF 不能 import `simple-client/internal`（含 pb/frame/client/stream） | 上游公共包覆盖 login+stream（D4/D14） |
+| battle_orch 1v1 | `OnStartBattle` 只收两个 source；`MapBattleResult` 依赖 rec.units 顺序 | 上游扩 N 单位（D9）；按 camp 稳定排序 |
+| battle3d 只离线 | 无实时/追加 API；P0.3 用动态数据文件 | 实时注入留 P2（D10/D15） |
 | 世界权威 | worldsim 位置、battle_orch 战斗态 | 按 01 §2 分工，不合并 |
 | Fyne 尺寸 | 4000×3000 vs 4000×4000 | 本仓主客户端是 Web；Fyne 仅调试 |
 | 两条 CI | 能力仓/产品仓 | 产品 e2e 是唯一可信验收 |
 
 ## 7. 待拍板 / 开放问题
 
+- **BFF 依赖**：已拍板上游公共包覆盖 login + stream（D14）。
+- **P0.3 注入**：已拍板 BFF 动态生成 `server_replay_data.js`（D15）。
+- **6v6**：已拍板 P0 先常规 6v6；20v20/101 单位后置（battle3d 已验证 101）。
 - 战争桌是**节点式战役沙盘**还是**连续 3D 地形**？（建议先节点式，可读性更好）
-- 6v6 是常规、20v20 Boss，还是直接 101 单位大场面？（battle3d 已验证 101）
 - 布阵是**全手动拖放**还是自动推荐 + 微调？
 - 战斗实时是**必须**还是 P0 先离线回放？
 - 产品是否公开仓库/是否加 License？

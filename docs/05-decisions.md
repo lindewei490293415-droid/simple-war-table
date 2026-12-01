@@ -96,3 +96,21 @@
   submodule 钉完整 SHA；不用 `latest`/浮动分支。
 - **理由**：可复现；两条线独立升级。
 - **状态**：accepted。
+
+## D14 · BFF 公共包覆盖 login + stream
+
+- **决策**：上游 `simple-client` 暴露公共包（暂名 `pkg/client`），同时覆盖 gate 登录/协议类型
+  与 `streamclient`；本仓 `bridge/` 只依赖该公共包，不 import `internal/**`。
+- **理由**：Go internal 同时挡住 `internal/pb`、`internal/frame`、`internal/client`、
+  `internal/stream`；只补 `streamclient` 仍无法完成登录。
+- **替代**：bridge 放 simple-client（产品代码进能力仓，否）；BFF 自生成 pb（双线产物，暂不采用）。
+- **状态**：accepted（用户确认 2026-12-01）；上游实现待排。
+
+## D15 · P0.3 用 BFF 动态生成 battle3d 数据
+
+- **决策**：P0.3 不改 battle3d；BFF 把 `.skrp` 转成 `server_replay_data.js` 并动态提供该路径，
+  battle3d 以 iframe/静态方式加载。
+- **理由**：battle3d 的 `ALL = window.__BATTLES__` 在页面加载时绑定，且无 `postMessage`/
+  追加 API；动态文件零上游改动，也与 P2 实时注入解耦。
+- **替代**：上游加 `loadBattle/appendFrames` API（留 P2）；复制 battle3d 源码（D5 禁止）。
+- **状态**：accepted（用户确认 2026-12-01）。
