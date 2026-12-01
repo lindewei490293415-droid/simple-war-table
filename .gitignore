@@ -1,0 +1,10 @@
+/build/
+/node_modules/
+/bin/
+/dist/
+/tmp/
+*.exe
+*.test
+*.out
+*.log
+.DS_Store

@@ -1,0 +1,86 @@
+# simple-war-table
+
+> **WAR TABLE · 3D 远征** —— 基于 `simple-*` 技术栈的可玩 3D SLG 竖切。
+> 当前阶段：**设计/交接**（尚无运行代码；上游能力仓已钉版本）。
+
+## 这是什么
+
+一张桌面沙盘式的 3D 远征游戏：
+
+1. **战争桌**：3D/2.5D 沙盘上的城市、据点、 resource 点与军团；点击行军，世界流实时推进。
+2. **布阵**：9×9 斜俯视板，从英雄池选择单位、拖放站位。
+3. **战斗**：真实 Go 战斗内核自动结算，用 `battle3d` 以 Cinema 2.5D / HD / 像素画风播放；
+   可回放、可实时观战；镜头从战争桌俯冲进战场。
+4. **元游戏**：招募/升级/资源/章节/奖励，全部持久化。
+
+目标不是"再做一个战斗 demo"，而是把现有技术栈里**已经跑通但没连成游戏**的资产
+（世界模拟、串流/AOI、战斗编排、确定性战斗、全语义录像、3D 战斗表现）串成一条
+**能实际玩一回**的 SLG 回路。
+
+## 仓库定位
+
+**产品/装配仓，不是 monorepo，也不是 fork。**
+
+- 本仓只写：游戏规则、内容、Web 客户端、BFF、部署、端到端验收。
+- 能力仓以 **git submodule** 钉在 `upstream/`，保持独立开发；本仓按需 bump。
+
+| 上游 | 作用 | 钉住的提交 |
+|---|---|---|
+| `simple-server` | 框架、gate、stream、battle_orch、存储 | 见 `versions.json` |
+| `simple-battle-go` | battle-service、worldsim、gateway、SKRP2 | 见 `versions.json` |
+| `simple-art` | battle3d、arena3d、heroes3d、渲染 R&D | 见 `versions.json` |
+| `simple-client` | Go 串流库、Fyne 客户端、探针 | 见 `versions.json` |
+| `simple-protocols` | 协议唯一源 | 见 `versions.json` |
+| `simple-xlsgen` | 配置表工具链 | 见 `versions.json` |
+
+## 文档
+
+| 文档 | 内容 |
+|---|---|
+| [docs/00-overview.md](docs/00-overview.md) | 产品愿景、四层结构、为什么是它 |
+| [docs/01-architecture.md](docs/01-architecture.md) | 组件、权威划分、数据流、现有资产、缺口 |
+| [docs/02-repo-and-build.md](docs/02-repo-and-build.md) | 仓库边界、overlay 构建、BFF、客户端、内容、部署 |
+| [docs/03-roadmap.md](docs/03-roadmap.md) | P0~P3 里程碑与验收 |
+| [docs/04-handover.md](docs/04-handover.md) | **本次交接：现状/下一步/环境/风险** |
+| [docs/05-decisions.md](docs/05-decisions.md) | D1~D12 决策记录 |
+| [docs/06-upstream.md](docs/06-upstream.md) | submodule 版本、bump 流程、跨仓改动归属 |
+| [AGENTS.md](AGENTS.md) | 给 AI/新协作者的硬规则与踩坑 |
+
+> 调研源头是 `simple-server` 的
+> `docs/governance/proposals/2026-12-01-war-table-3d.md`；从本仓开始，产品设计以本仓
+> `docs/` 为准。
+
+## 目录
+
+```text
+upstream/          # 六个能力仓（submodule，只读）
+game/ts/src/       # campaign_srv + 游戏核心逻辑（TS，overlay 编译）
+web/               # Three.js 产品客户端（战争桌 / 布阵 / battle3d 嵌入）
+bridge/            # Go BFF（登录、世界流、战斗尾随、游戏 API）
+content/           # xlsgen TSV/YAML + 生成物
+deploy/            # 运行时镜像 / compose / 启停
+e2e/               # 全回路与浏览器验收
+build/             # 生成式 overlay 工作区（gitignore）
+versions.json      # 上游提交清单 + 产品版本
+```
+
+## 新会话从这里开始
+
+```bash
+git clone --recurse-submodules <本仓地址>
+cd simple-war-table
+git submodule update --init --recursive
+```
+
+1. 先读 [docs/04-handover.md](docs/04-handover.md)（现状与下一步）。
+2. 再读 [docs/02-repo-and-build.md](docs/02-repo-and-build.md)（overlay/BFF/客户端边界）。
+3. 环境：Docker `gsvip`、Node 18+、Go 1.22+、tslua 工具链（见 handover）。
+4. 第一个里程碑：**P0 3D 战役**（布阵 + 真实 6v6 战斗 + battle3d + 奖励）。
+
+## 纪律
+
+- **不改 `upstream/**`**：能力仓的改动回各自仓库，本仓 bump submodule。
+- **不改 `build/**`**：生成式工作区，随时可重建。
+- **精确 `git add <路径>`**，禁止 `git add -A`；提交信息中文，写清判据。
+- 每批次完成 = 自测 + 文档 + commit + push。
+- 游戏规则/内容/客户端不向上游"借道修改"；跨线能力先上游实现。

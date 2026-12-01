@@ -1,0 +1,57 @@
+# 03 · 路线图
+
+> 顺序是"表现/验证优先"，不是成本优先。每个里程碑都要有可复跑的判据。
+
+## P0 · 3D 战役（先让回路成立）
+
+目标：选阵容 → 真实 6v6 → `battle3d` 全帧播放 → 奖励落库；可重复玩 3 关。
+
+| 任务 | 内容 | 验收 |
+|---|---|---|
+| P0.1 overlay hello | `build/ts/src/{framework,game}` 共同根；写一个 hello `campaign_srv`，import framework 模块 | tslua 真实 framework 全量编译通过；服务在容器启动并打日志 |
+| P0.2 BFF 登录/世界 | `bridge/` 登录 gate、连 gateway、WS 推 world | 浏览器/脚本能收到 world 关键帧与增量 |
+| P0.3 battle3d 静态回放 | BFF 提供 `.skrp` → `server_replay_data.js`；`web/` 嵌入 battle3d | 一份真实 `.skrp` 在 battle3d 全帧播放、零 JS 异常 |
+| P0.4 真实 6v6 | campaign_srv 调 battle_orch（先扩多单位）→ battle-service；产出 `.skrp` | `battle_reports` 有 6 单位结果；battle3d 能播这场 |
+| P0.5 布阵 + 奖励 | 9×9 布阵 UI；提交阵容；结算/发奖/幂等 | 选阵容 → 开战 → 领奖；重复请求不重复发奖 |
+| P0.6 e2e | 一键脚本：起服务 → 打一场 → 转 battle3d → 浏览器验收 | `e2e/p0.ps1`（待实现）PASS，输出帧数/奖励/截图 |
+
+### P0 的关键上游改动
+
+- `simple-server`：`battle_orch` 开战入口支持 N 个单位（`BuildTeams` 已支持）。
+- `simple-battle-go`：录制器每帧 Flush / `--replay-live`（P0.3 可先离线，P2 再实时）。
+- `simple-client`：公开 `streamclient` 包（P0.2 需要）。
+- `simple-art`：battle3d 嵌入模式/数据注入 API（P0.3 可用 iframe + 静态数据先跑）。
+
+## P1 · 战争桌
+
+目标：3D 沙盘 + worldsim 行军 + 据点/遭遇 + 回桌。
+
+- 3D 沙盘场景（城市/据点/军团/资源；复用 Cinema 管线/英雄资产）。
+- 点击军团 → 目的地 → `WorldSimMove`；BFF 推 world 流。
+- 到达/接触 → campaign_srv 触发 battle_orch；战斗结束回桌。
+- 据点清除/领土/资源变化；存档恢复。
+- 验收：点军团→行军→到达→开战→回桌；AOI/断线重连可用。
+
+## P2 · 实时 / 无缝
+
+目标：战斗中 0.5~1s 延迟 3D 观战；镜头俯冲；战损/旗帜回写。
+
+- SKRP2 实时尾部（上游 Flush）+ BFF 增量转 battle3d。
+- 战争桌 → 战场镜头过渡（同场景或切场景）。
+- 战斗结束战损/焦痕/旗帜回到桌面。
+- 验收：真实战斗中页面持续播放；延迟 ≤1s；回桌状态一致。
+
+## P3 · 元游戏 / 内容
+
+目标：3 章/15 关可通；英雄招募/升级；内容表可调。
+
+- `content/` 英雄/关卡/章节/奖励表 + xlsgen。
+- 英雄池/编队/升级/资源；章节解锁。
+- 存档恢复；平衡调参；可选异步 PvP（打对手快照）。
+
+## 非本阶段
+
+- 实时逐单位操作、MMO 开放世界、第二个 3D 渲染器、把上游代码复制进本仓。
+- 原生客户端协议（浏览器先走 BFF JSON/WS；有原生客户端再进 `simple-protocols`）。
+
+> 现状/下一步见 [04-handover.md](04-handover.md)。

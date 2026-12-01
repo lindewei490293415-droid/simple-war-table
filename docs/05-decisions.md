@@ -1,0 +1,98 @@
+# 05 · 决策记录（ADR）
+
+> 状态：`accepted`（已确认）/ `proposed`（待验证）。日期均为 2026-12-01。
+
+## D1 · 产品仓 `simple-war-table`
+
+- **决策**：新建产品/装配仓，不把能力仓搬进 monorepo，也不 fork。
+- **理由**：能力仓各有独立 CI/历史/职责；产品线需要独立的内容/客户端/部署/验收节奏。
+- **替代**：monorepo（合并职责，否）；游戏逻辑放 simple-server（退路，见 D2）。
+- **状态**：accepted（用户确认）。
+
+## D2 · 游戏逻辑留在产品仓（overlay 构建）
+
+- **决策**：`campaign_srv` 等游戏 TS 放 `game/ts/src`；用共同根 overlay 编译，
+  不塞进 `upstream/simple-server`。
+- **理由**：实测 tslua 跨 rootDir 报 `TS6059`；共同根可编译，产物
+  `__MODULE__.Import("framework.foo")` 运行时解析到上游 Lua。
+- **替代**：游戏服务放 simple-server（技术简单，但产品/框架同版本节奏）。
+- **状态**：accepted（用户确认）；真实 framework 首次编译是 P0.1 验收。
+
+## D3 · 上游用 submodule 钉版本
+
+- **决策**：`upstream/` 用 git submodule 钉六个能力仓；后期可改为消费发布产物。
+- **理由**：早期需要从源码构建/联调；submodule 钉 SHA 可复现，且不复制代码。
+- **替代**：monorepo（否）；只消费发布产物（后期目标）。
+- **状态**：accepted。
+
+## D4 · BFF 用公共 `streamclient`
+
+- **决策**：上游 `simple-client` 暴露公共 `streamclient` 包；本仓 `bridge/` 依赖它。
+- **理由**：Go internal 规则禁止跨模块 import `internal/stream`；公共包对三方客户端
+  也是通用改进。
+- **替代**：把 `cmd/gamebridge` 放 simple-client（产品代码进库仓，否）。
+- **状态**：accepted（用户确认）；上游实现待排。
+
+## D5 · battle3d 只消费，不复制
+
+- **决策**：`web/` 以 iframe + `postMessage`（或上游注入 API）消费 battle3d；
+  不把 3434 行渲染器复制进本仓。
+- **理由**：simple-art 是唯一渲染源；复制会双线漂移、收不回上游修复。
+- **替代**：fork battle3d（否）。
+- **状态**：accepted；注入 API 由上游按需提供。
+
+## D6 · arena3d 是布阵视觉基座
+
+- **决策**：9×9 板/英雄加载复用 arena3d 的视觉资产；拖放/职业/技能/校验在本仓 `web/`。
+- **理由**：arena3d 目前只切动作，不是玩法界面；产品交互应归产品仓。
+- **状态**：accepted。
+
+## D7 · 内容用 xlsgen，产品表只做映射
+
+- **决策**：英雄/关卡/章节/奖励用 `content/` + `simple-xlsgen`；战斗单位/技能基础表
+  继续用上游 battle 配置，产品表只做 `hero → unit_id/skill/stage` 映射。
+- **理由**：避免复制内核配置导致数值漂移；配置工具已有多端产出。
+- **状态**：accepted。
+
+## D8 · 游戏数据用本仓 Mongo 集合
+
+- **决策**：玩家游戏档案/章节/奖励写本仓自己的集合（如 `wt_profile`），
+  不重载 `simple-server` 的 demo `RoleData`。
+- **理由**：`RoleData` 是框架演示模型；产品领域数据应独立演进，避免每次加字段都动
+  上游协议/状态域。
+- **状态**：accepted。
+
+## D9 · battle_orch 多单位在上游扩展
+
+- **决策**：6v6/20v20 需要的多单位开战能力在 `simple-server` 的 battle_orch 扩展；
+  本仓不改状态机。
+- **理由**：`BuildTeams` 已支持 N 单位；缺的是开战入口/持有-释放/配对键。
+- **状态**：accepted；上游任务待排。
+
+## D10 · 实时 3D 优先 SKRP2 尾部
+
+- **决策**：战斗实时用 SKRP2 尾部（录制器每帧 Flush + BFF tail）优先；世界用
+  gateway `world` 流。备选是 gateway `battle:<id>` + 名册。
+- **理由**：SKRP2 kind 4~7 语义完整（职业/max_hp/逐帧伤害），与回放同源；
+  gateway 战斗流缺逐条伤害/治疗。
+- **状态**：accepted；上游 Flush 与 battle3d 注入 API 待排。
+
+## D11 · 主客户端 Web 3D
+
+- **决策**：产品客户端是 `web/`（Three.js）；Fyne 仅调试/备选。
+- **理由**：battle3d/arena3d/heroes3d 都是 Web/Three.js；Fyne 视觉是验证级。
+- **状态**：accepted。
+
+## D12 · 浏览器侧走 BFF JSON/WS
+
+- **决策**：浏览器 API 由 BFF 提供（JSON/WS）；不因每个游戏动作改
+  `simple-protocols`。只有原生客户端或核心 gate/stream 变更才动协议仓。
+- **理由**：减少跨仓协议 churn；BFF 是产品边界。
+- **状态**：accepted。
+
+## D13 · 版本与发布
+
+- **决策**：产品 tag（`v0.x.y`）对应 `versions.json` 的上游 SHA + 内容版本；
+  submodule 钉完整 SHA；不用 `latest`/浮动分支。
+- **理由**：可复现；两条线独立升级。
+- **状态**：accepted。
