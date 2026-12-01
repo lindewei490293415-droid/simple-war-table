@@ -1,0 +1,18 @@
+[submodule "upstream/simple-protocols"]
+	path = upstream/simple-protocols
+	url = https://github.com/lindewei490293415-droid/simple-protocols.git
+[submodule "upstream/simple-server"]
+	path = upstream/simple-server
+	url = https://github.com/lindewei490293415-droid/simple-server.git
+[submodule "upstream/simple-battle-go"]
+	path = upstream/simple-battle-go
+	url = https://github.com/lindewei490293415-droid/simple-battle-go.git
+[submodule "upstream/simple-client"]
+	path = upstream/simple-client
+	url = https://github.com/lindewei490293415-droid/simple-client.git
+[submodule "upstream/simple-xlsgen"]
+	path = upstream/simple-xlsgen
+	url = https://github.com/lindewei490293415-droid/simple-xlsgen.git
+[submodule "upstream/simple-art"]
+	path = upstream/simple-art
+	url = https://github.com/lindewei490293415-droid/simple-art.git
