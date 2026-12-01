@@ -2,7 +2,7 @@
 
 > 新会话请先读完本文，再读 [02-repo-and-build.md](02-repo-and-build.md) 与
 > [05-decisions.md](05-decisions.md)。本仓已有 **P0.1 运行代码**、**P0.2 BFF world 流**、
-> **P0.3 battle3d 回放壳**（`bridge/` + `web/`），其余能力仍在 `upstream/`。
+> **P0.3 battle3d 回放壳**、**P0.4 真实 6v6**（`bridge/` + `web/` + `game/`），其余能力仍在 `upstream/`。
 
 ## 1. 本轮做了什么
 
@@ -25,16 +25,25 @@
    - `simple-client cc36dfb` 公共包 `pkg/gateclient`/`pkg/streamclient`；
    - `bridge/` 登录 gate、订阅 gateway `world`，WS 推 hello/关键帧/增量；
    - 浏览器 `world.html`：role 26045、72 实体、frames 4→19、console 零错误。
+7. P0.4 真实 6v6 跑通（2026-12-01）：
+   - 上游 `simple-server dda65dd`：`battle_orch` 开战入口接 N 个 source（两阵营）、
+     `SortOrchUnits` 按 camp/source 排序、`pair_key` 用排序列表；产品 bump `ff0242d`；
+   - `game/ts/src/core/battle_core.ts`（纯逻辑：3+3 播种计划、payload、战报摘要）+
+     `campaign_srv` 调试命令；`node --test` 3/3、overlay 编译 211 Lua；
+   - 实跑：`CAMPAIGN_6V6` → battle 900027，`CAMPAIGN_REPORT` 6 单位/2 阵营/4 击杀/
+     112 帧/finalHash `0235e51d`；`build/replay/900027.skrp` 41 KB（badRecords=0）；
+   - battle3d：`http://127.0.0.1:18080/`（BFF `-skrp build/replay/900027.skrp`）
+     units 6 / frames 112 / `__b3dErrors=[]` / `checkRendered().lit=9216/9216`，末帧 111 可渲染。
 
 ## 2. 当前状态
 
 | 项 | 状态 |
 |---|---|
-| 运行代码 | **P0.1 `campaign_srv` + P0.2 world 流 + P0.3 battle3d 壳** |
+| 运行代码 | **P0.1 `campaign_srv` + P0.2 world 流 + P0.3 battle3d 壳 + P0.4 真实 6v6** |
 | 设计/交接文档 | 完成（本目录） |
 | 上游 submodule | 已钉（见 `versions.json` / `git submodule status`） |
-| overlay 构建脚本 | 已实现 `build.ps1`（全量 210 Lua；tslua `7.1.0+da9ae99`） |
-| BFF / Web | P0.2 登录/world 流与 P0.3 静态回放已实现；6v6 未开始 |
+| overlay 构建脚本 | 已实现 `build.ps1`（全量 211 Lua；tslua `7.1.0+da9ae99`） |
+| BFF / Web | P0.2 登录/world 流 + P0.3 静态回放 + P0.4 6v6 播放均已实现；奖励未开始 |
 
 ## 3. 上游 pin（2026-12-01）
 
@@ -58,10 +67,11 @@
 3. **P0.2 BFF 登录/世界**：已完成（2026-12-01）：
    - 公共包 `cc36dfb`；`bridge/` 登录 gate、订阅 gateway `world`，WS 推 hello/关键帧/增量；
    - 浏览器 `world.html`：role 26045、72 实体、frames 4→19。
-4. **P0.4 6v6 真实战斗**（进行中）：
-   - 上游 `battle_orch` N 单位已完成（`dda65dd`：开战入口/排序后的 pair key/`rec.units` camp 排序）；
-   - campaign_srv 播种 3+3、开战、读 `battle_reports`、发奖（幂等）。
-5. **布阵 + 奖励**：9×9 UI、提交阵容、结算面板。
+4. **P0.4 6v6 真实战斗**：已完成（2026-12-01）：
+   - 上游 `battle_orch` N 单位（`dda65dd`）；`campaign_srv` 播种 3+3 → 开战 → 读
+     `battle_reports`；`.skrp` 由 battle3d 全帧播放（units 6 / frames 112）。
+   - 命令见 §5「P0.4 6v6 联调」；发奖/幂等仍属 P0.5。
+5. **布阵 + 奖励**（下一步）：9×9 UI、提交阵容、结算面板、发奖幂等。
 6. **e2e**：一键起服务 → 打一场 → battle3d → 浏览器验收 → 截图/指标。
 
 ## 5. 环境
@@ -98,13 +108,33 @@ cd ..
 # world:    http://127.0.0.1:18080/world.html
 ```
 
+P0.4 6v6 联调（debug console 在容器内；宿主机经 SSH）：
+
+```powershell
+ssh -n -i D:/ssh_key/id_rsa -p 1000 root@127.0.0.1 "bash /app/simple-server/shell/debug_cmd.sh campaign 'dbgcmd :21038 CAMPAIGN_6V6'"
+ssh -n -i D:/ssh_key/id_rsa -p 1000 root@127.0.0.1 "bash /app/simple-server/shell/debug_cmd.sh campaign 'dbgcmd :21038 CAMPAIGN_REPORT 900027'"
+ssh -n -i D:/ssh_key/id_rsa -p 1000 root@127.0.0.1 "bash /app/simple-server/shell/debug_cmd.sh campaign 'dbgcmd :21038 CAMPAIGN_WAIT 900027|30'"
+ssh -n -i D:/ssh_key/id_rsa -p 1000 root@127.0.0.1 "bash /app/simple-server/shell/debug_cmd.sh campaign 'dbgcmd :21038 CAMPAIGN_STATUS'"
+```
+
+- `CAMPAIGN_6V6` 每次新开一场，返回 `OK|<battle_id>|<sources>|units=6`；后续命令用这个 id。
+- 判据：`CAMPAIGN_REPORT` 返回 `{"units":6,"camps":[0,1],"alive":2,"frames":112,
+  "kills":4,"ok":true,"finalHash":"0235e51d"}`（900027 本批实测）。
+- `.skrp`：容器 `/app/simple-server/log/replay/<battle_id>.skrp`（battle-service `-replay-dir`）；
+  取回本机 `build/replay/`（gitignore，可用 `CAMPAIGN_6V6` 重新生成），BFF 用
+  `-skrp build/replay/900027.skrp` 起。
+- 复跑前若 `worldsim_spawn_request_conflict`：worldsim 无 `--state` 但 request ledger 残留，
+  重启 worldsim 即可；`battle_orch` 报 `usage_source_a` 则是容器 Lua 旧，重跑 `deploy\dev.ps1`。
+
 ## 6. 已知风险 / 阻塞
 
 | 风险 | 说明 | 处理 |
 |---|---|---|
 | overlay 真实编译 | 已通过 P0.1 全量编译（210 Lua）；新增依赖仍需全量编译 | 每次改动跑 `build.ps1` |
 | Go internal | 公共包已就绪（`cc36dfb`），BFF 已接入 gate/world 流 | 后续 battle/profile 复用（D4/D14） |
-| battle_orch 1v1 | 已扩 N 单位（`dda65dd`）；`rec.units` 按 camp/source 排序，`MapBattleResult` 映射对齐 | campaign_srv 播种/开战/读战报 |
+| battle_orch 多单位 | 已扩 N 单位（`dda65dd`）并在 6v6 实跑验证；`rec.units` 按 camp/source 排序 | 20v20/101 单位未验；改多单位先查上游排序契约 |
+| battle-service 二进制 | 容器旧二进制没有 `-replay-dir`，会静默不落 `.skrp` | 用 `simple-battle-go` 重编 `GOOS=linux` 并替换（本批已做，备份 `battle-service.pre_p04`） |
+| dev 凭据入库 | `deploy/config/campaign.ini` 含私服 Mongo 账号（dev 集群） | 公开仓库/正式环境前改为独立库或凭据注入，不复用生产账号 |
 | battle3d 只离线 | P0.3 已用 BFF 动态数据文件绕过；无实时/追加 API | 实时注入留 P2（D10/D15） |
 | gate 在容器 | 20031 未映射到宿主机 | 本地 SSH 隧道（见 §5 / `bridge/README.md`） |
 | 世界权威 | worldsim 位置、battle_orch 战斗态 | 按 01 §2 分工，不合并 |
@@ -129,7 +159,7 @@ git submodule status
 git submodule update --init --recursive    # 含 simple-server 的 protocols/skynet
 node -v && go version
 docker ps | grep gsvip || docker start gsvip
-curl -s http://127.0.0.1:18080/api/health    # BFF（P0.2/P0.3，可选）
+curl -s http://127.0.0.1:18080/api/health    # BFF（P0.2/P0.3/P0.4，可选）
 ```
 
 - 先读 `docs/04-handover.md`（本文）→ `docs/02-repo-and-build.md` → `docs/05-decisions.md`。

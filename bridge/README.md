@@ -72,7 +72,7 @@ cd ../..
 | 已实现 | POST | `/api/login` | 账号/token → roleId + session |
 | 已实现 | GET | `/api/world/stream` | WS：world hello/关键帧/增量/notice |
 | 已实现 | GET | `/api/world/state` | world 流统计 |
-| 已实现 | GET | `/api/health`、`/api/replay` | 健康 / P0.3 回放统计 |
+| 已实现 | GET | `/api/health`、`/api/replay` | 健康 / SKRP 回放统计（P0.3、P0.4 共用） |
 | 已实现 | GET | `/` `/art/**` | 静态 Web / simple-art 资产 |
 | 计划 | POST | `/api/march` | 军团 → 目的地；幂等 `request_id` |
 | 计划 | POST | `/api/battle/enter` | 触发战斗；返回 battleId |
@@ -85,10 +85,18 @@ cd ../..
 - `simple-client` 公共包 `pkg/gateclient` / `pkg/streamclient`（cc36dfb，D14）；
   禁止 import `internal/**`。
 - gateway 的 `world` / `battle:<id>` 流。
-- campaign_srv 的内部 API（P0.4 起）。
+- campaign_srv 的内部 API（P0.4 已接入；`battle_reports` 由 campaign_srv 直接读 Mongo）。
 
-## 下一步（P0.4）
+## P0.4 真实 6v6（已完成）
 
-1. 上游 `battle_orch` 扩 N 单位（开战入口/配对键/结果映射顺序）；
-2. campaign_srv 播种 3+3、开战、读 `battle_reports`；
-3. BFF 接 battle 流/回放与发奖。
+BFF 本身不需要新接口：campaign_srv 打出真实 6v6 后，`.skrp` 用 `-skrp` 指给 BFF 即可。
+
+```powershell
+.\bin\wtbridge.exe -root . -gate 127.0.0.1:20031 -skrp build/replay/900027.skrp
+# 浏览器 http://127.0.0.1:18080/ → units 6 / frames 112 / errors 0
+```
+
+- 启动时把 `.skrp` 转 `build/replay/server_replay_data.js`（D15），`/api/replay` 为统计。
+- 实跑 battle 900027：6 单位 / 2 阵营 / 112 帧 / 4 击杀 / finalHash `0235e51d`，
+  `checkRendered().lit=9216/9216`。
+- 待办（P0.5/P0.6）：战斗触发（`POST /api/battle/enter`）、battle 流、领奖幂等。

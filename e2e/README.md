@@ -26,6 +26,15 @@
 - 浏览器：`__b3dReady=true`、`__b3dErrors=[]`、`checkRendered().lit=9216/9216`；
 - 播放中 idx 204→216，`runtime.playing=true`。
 
+## 已跑通（P0.4，2026-12-01）
+
+- `CAMPAIGN_6V6`：`battle_orch` 播种 3+3（source 8801~8806）→ 开战，battle 900027；
+- `battle_reports`（world DB）6 单位 / 2 阵营 / `alive=2` / 4 击杀 / 112 帧 /
+  `final_hash=0235e51d` / `ok=true`；
+- `.skrp` 41 KB，`server_replay.mjs --json` 自检 `badRecords=0`；
+- BFF `-skrp build/replay/900027.skrp` → battle3d：`units 6`、`frames 112`、
+  `__b3dErrors=[]`、`checkRendered().lit=9216/9216`；seek 末帧（111）仍可渲染（15 draw）。
+
 ## 手段
 
 - 复用上游：`simple-battle-go/scripts/e2e-replay.ps1`（录制+转码+页面检查）、

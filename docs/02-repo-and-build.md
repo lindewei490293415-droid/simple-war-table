@@ -87,8 +87,8 @@ powershell -NoProfile -File deploy\dev.ps1 -Action all
 2. 真实 framework 全量第一次 overlay 编译通过（这是 M0 的硬判据，探针只验证机制）。
 3. 用上游 `logic/lua` + `build/lua/game` 启动服务成功。
 
-> 2026-12-01 已通过：tslua `7.1.0+da9ae99` 全量编译 210 个 Lua；容器日志
-> `[CAMPAIGN] BOOT_OK`、`hello OnInit value=overlay`、`CAMPAIGN_READY`。
+> 2026-12-01 已通过：tslua `7.1.0+da9ae99` 全量编译 210 个 Lua（P0.4 后为 211）；容器日志
+> `[CAMPAIGN] BOOT_OK`、`init world=2105 db=... mongo=1`、`CAMPAIGN_READY`。
 
 > 如果真实 framework 的 overlay 编译出现无法短期解决的依赖环，退路是把
 > `campaign_srv` 暂放 `simple-server/service/game_*`，产品仓仍保留内容/客户端/部署；

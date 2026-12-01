@@ -85,7 +85,7 @@ campaign_srv → 自己的 profile/章节集合 + 存档
 | 英雄资产 | 38 英雄、32.04 MiB、全动作 | `upstream/simple-art/experiments/heroes3d` |
 | 真实战斗 | battle-service；SKRP2 kind 4~7 | `upstream/simple-battle-go/internal/battle/{service,replay}` |
 | 2D 回放 | `player.html` 13 场/2373 帧 | `upstream/simple-battle/tools/player.html` |
-| 战斗编排 | battle_orch 1v1；租约/fencing/恢复/outbox | `upstream/simple-server/logic/ts/src/service/battle_orch_srv.ts` |
+| 战斗编排 | battle_orch N 单位（P0.4，`dda65dd`）；租约/fencing/恢复/outbox | `upstream/simple-server/logic/ts/src/service/battle_orch_srv.ts` |
 | 世界模拟 | 城市/NPC/多航点/A*/碰撞/事件/state/WAL | `upstream/simple-battle-go/cmd/worldsim` |
 | 世界流 | AOI/断点续传/分片 | `upstream/simple-battle-go/internal/gateway` |
 | 战斗对拍 | 37 case / 12701 帧（TS 规格 ↔ Go） | `upstream/simple-battle-go/testdata/conformance` |
@@ -99,16 +99,17 @@ campaign_srv → 自己的 profile/章节集合 + 存档
 | 2 | 布阵交互 | 玩家决策 | 本仓 `web/`（arena3d 视觉基座） |
 | 3 | campaign_srv | 游戏规则/成长 | 本仓 `game/` |
 | 4 | 实时 3D 战斗 | 最大亮点 | 上游 `simple-battle-go`（Flush）+ 本仓 BFF + 上游 `simple-art`（注入 API） |
-| 5 | battle_orch 多单位 | 6v6/20v20 | 上游 `simple-server`（`BuildTeams` 已支持 N，扩开战入口） |
+| 5 | ~~battle_orch 多单位~~ | 6v6 已通（P0.4）；20v20/101 单位待验 | 已完成（`simple-server dda65dd`） |
 | 6 | BFF / 公共 streamclient | Web 接入 | 上游 `simple-client`（公开包）+ 本仓 `bridge/` |
 | 7 | 世界权威一致性 | 位置/战斗态 | 按 §2 分工，不强行合并 |
 | 8 | Fyne 世界尺寸 4000×3000 vs 4000×4000 | 若用 Fyne | 上游 `simple-client`；本仓主客户端是 Web |
 
-### battle_orch 1v1 的具体位置
+### battle_orch 多单位：已完成（P0.4）
 
-- `battle_orch_srv.ts:1317` `OnStartBattle` 只解析两个 source；`:1383` `rec.units` 固定两项。
-- `battle_orch_core.ts:414` `BuildTeams` 已按 camp 聚合 N 个单位。
-- 结论：扩**开战入口/持有-释放循环/配对键**即可，不需要重写状态机。
+- 上游 `dda65dd`：`OnStartBattle` 接 N 个 source（两阵营）；`SortOrchUnits` 按 camp/source
+  排序；`pair_key` 用排序后的 unit 列表；`rec.units` 按 camp 排序，`MapBattleResult` 映射对齐。
+- `battle_orch_core.ts` `BuildTeams` 本来就按 camp 聚合 N 个单位，未改状态机。
+- 实跑：campaign_srv 播种 3+3 → `BattleOrchStart` 8 个参数 → battle 900027 6 单位 112 帧。
 
 ### 实时 3D 的三条路
 

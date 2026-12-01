@@ -50,7 +50,7 @@ git submodule foreach 'git fetch origin && git checkout origin/main'
 
 | 需求 | 归属仓库 | 说明 |
 |---|---|---|
-| battle_orch 多单位/开战入口 | `simple-server` | `BuildTeams` 已支持 N；改 `OnStartBattle`/Hold/Release |
+| battle_orch 多单位/开战入口 | `simple-server` | 已完成 `dda65dd`（`OnStartBattle` N source、`SortOrchUnits`、`pair_key` 排序）；后续 20v20 再扩 |
 | SKRP2 每帧 Flush / `--replay-live` | `simple-battle-go` | 实时 3D 尾部 |
 | battle3d 注入/实时 API、嵌入模式 | `simple-art` | `window.__b3d` 扩展；不复制 |
 | 公共 `streamclient` 包 | `simple-client` | BFF 依赖；Go internal 限制 |

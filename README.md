@@ -1,7 +1,7 @@
 # simple-war-table
 
 > **WAR TABLE · 3D 远征** —— 基于 `simple-*` 技术栈的可玩 3D SLG 竖切。
-> 当前阶段：**P0.1 overlay + P0.2 world 流 + P0.3 battle3d 回放已跑通**（上游能力仓已钉版本）。
+> 当前阶段：**P0.1 overlay + P0.2 world 流 + P0.3 battle3d 回放 + P0.4 真实 6v6 已跑通**（上游能力仓已钉版本）。
 
 ## 这是什么
 
@@ -77,7 +77,7 @@ git submodule update --init --recursive
 3. 环境：Docker `gsvip`、Node 18+、Go 1.22+、tslua 工具链（见 handover）。
 4. 第一个里程碑：**P0 3D 战役**（布阵 + 真实 6v6 战斗 + battle3d + 奖励）。
 
-## 快速验证（P0.1 / P0.2 / P0.3）
+## 快速验证（P0.1 ~ P0.4）
 
 P0.1（overlay + campaign_srv）：
 
@@ -86,7 +86,7 @@ powershell -NoProfile -File build.ps1
 powershell -NoProfile -File deploy\dev.ps1 -Action all
 ```
 
-P0.2 / P0.3（BFF；P0.2 需先起 gate + gateway + 20031 隧道，见 docs/04 §5）：
+P0.2 / P0.3 / P0.4（BFF；P0.2 需先起 gate + gateway + 20031 隧道，见 docs/04 §5）：
 
 ```powershell
 cd bridge
@@ -95,6 +95,9 @@ cd ..
 .\bin\wtbridge.exe -root . -gate 127.0.0.1:20031
 # battle3d: http://127.0.0.1:18080/
 # world:    http://127.0.0.1:18080/world.html  (gui1 / tok-1)
+
+# P0.4：播真实 6v6 战斗录像（先按 docs/04 §5 用 CAMPAIGN_6V6 打一场）
+.\bin\wtbridge.exe -root . -gate 127.0.0.1:20031 -skrp build/replay/900027.skrp
 ```
 
 - `build.ps1`：overlay 全量编译（上游 `src/{framework,pb,service,share}` + `game`）。
@@ -102,6 +105,8 @@ cd ..
 - P0.1 成功标志：容器日志出现 `[CAMPAIGN] BOOT_OK` 与 `CAMPAIGN_READY`。
 - P0.2 成功标志：world 页 `READY`，role 26045，entities 72，frames 持续增长。
 - P0.3 成功标志：battle3d HUD `READY / units 20 / frames 295 / errors 0`。
+- P0.4 成功标志：`CAMPAIGN_REPORT` 返回 `units 6 / camps [0,1] / ok true`；battle3d 播
+  `900027` 为 `units 6 / frames 112 / errors 0`，`checkRendered().lit=9216/9216`。
 
 ## 纪律
 
