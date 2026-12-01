@@ -41,6 +41,11 @@ git submodule foreach 'git fetch origin && git checkout origin/main'
 > 不要用 `git submodule update --remote` 作为日常 bump：它会漂移；显式 checkout SHA
 > 并在提交信息里写清 bump 理由与验证。
 
+> **大仓提示**：`simple-art` 资产较大，GitHub clone 偶发 `early EOF` / SSL 断开。
+> 可重试，或 `git submodule update --init --depth 1 upstream/simple-art`；
+> 也可从本地副本 clone 后把 submodule 的 `remote.origin.url` 改回 GitHub
+> （本仓初始化时即用这种方式补齐）。
+
 ## 3. 跨仓改动归属
 
 | 需求 | 归属仓库 | 说明 |
