@@ -20,6 +20,13 @@
 - `battle3d` 页：`upstream/simple-art/experiments/battle3d/index.html`。
 - 由 BFF 以 `/art/**` 静态服务；本仓不放 32MB 资产副本。
 
+## 已实现（P0.2，2026-12-01）
+
+- `world.html` / `world.js` / `world.css`：gate 登录 + BFF WS `world` 流 + 4000×4000 画布。
+- HUD 显示 role / pack / frame / entities / keys / notices。
+- 实测 role 26045、72 实体、2 个关键帧、frames 4→19，浏览器 console 零错误。
+- 入口：`http://127.0.0.1:18080/world.html`，账号 `gui1` / token `tok-1`。
+
 ## 已实现（P0.3，2026-12-01）
 
 - `index.html` / `app.js` / `style.css`：HUD + 全屏 iframe。
@@ -30,6 +37,6 @@
 
 ## 下一步
 
-1. P0.2：用 BFF 的 world 数据画最小战争桌（点/线/城）。
+1. P0.4：6v6 真实战斗的 battle 流/回放与结算。
 2. P0.5：9×9 布阵板（拖放/提交阵容）。
 3. P2：battle3d 实时注入/镜头过渡。

@@ -98,6 +98,10 @@ powershell -NoProfile -File deploy\dev.ps1 -Action all
 
 职责：浏览器唯一入口；把 gate/gateway/SKRP2/campaign_srv 包成简单 API。
 
+**P0.2 已实现（登录/世界）**：`POST /api/login` → gate `Login`；`GET /api/world/stream`
+（WS：hello/关键帧/增量/notice）；`GET /api/world/state` 统计。公共包为
+`simple-client cc36dfb` 的 `pkg/gateclient` / `pkg/streamclient`。
+
 **P0.3 已实现（静态/回放）**：`GET /api/health`、`GET /api/replay`；`/` → `web/`；
 `/art/**` → `simple-art`；battle3d 的 `replay_data.js` 返回空数组、`server_replay_data.js`
 由启动时转码的 `.skrp` 提供（D15）。开发端口 18080（8080 被 IDE 占用）。
@@ -110,11 +114,12 @@ powershell -NoProfile -File deploy\dev.ps1 -Action all
   `battle:<id>`；同时提供 `GET /api/battle/:id/meta`。
 - **静态资源**：`/` → `web/`；`/art/**` → 上游 `simple-art` 资产。
 
-依赖：上游公共包（登录 + stream；D4/D14），禁止 import `simple-client/internal/**`。
+依赖：上游公共包（登录 + stream；D4/D14，`simple-client cc36dfb`），禁止 import `simple-client/internal/**`。
 
 ## 5. Web 客户端（`web/`）
 
-- **战争桌**：新的 Three.js 场景；复用 `battle3d` 的 Cinema 背景/地面/后处理与
+- **战争桌**：P0.2 最小版 `world.html`（gate 登录 + WS world 流 + 4000×4000 画布）；
+  P1 再升级为完整 Three.js 沙盘；复用 `battle3d` 的 Cinema 背景/地面/后处理与
   `heroes3d` 英雄资产；城市/据点/军团用程序化低模 + 旗帜；相机环绕/缩放/点击。
 - **布阵**：9×9 板（`arena3d` 视觉基座）；从英雄池拖放；职业/技能/克制提示；
   提交到 campaign_srv 校验。
@@ -177,7 +182,8 @@ powershell -NoProfile -File deploy\dev.ps1 -Action all
 - overlay 真实 framework 首次编译已通过（P0.1，210 Lua）；后续新增依赖仍需全量编译验证。
 - submodule 嵌套（simple-server 的 protocols/skynet、simple-client 的 protocols）要
   `git submodule update --init --recursive`。
-- Go internal 规则：BFF 依赖上游公共包（登录 + stream，D14），否则只能把 bridge 放 simple-client。
+- Go internal 规则：已由公共包 `pkg/gateclient`/`pkg/streamclient` 解决（`simple-client cc36dfb`）；
+  后续 battle/profile 复用，不 import `internal/**`。
 - battle3d 无 `postMessage`/追加 API：P0.3 用 BFF 动态 `server_replay_data.js` 绕过；
   实时/嵌入 API 与 SKRP2 Flush 留 P2；不要用复制规避。
 - 两条 CI（能力仓/产品仓）都要维护；产品 e2e 是唯一可信验收。

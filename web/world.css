@@ -1,0 +1,147 @@
+.world {
+  position: fixed;
+  inset: 64px 0 0 0;
+  display: grid;
+  grid-template-columns: 260px minmax(0, 1fr) 360px;
+  gap: 12px;
+  padding: 12px;
+  background: var(--bg);
+}
+
+.loginPanel,
+.mapPanel,
+.logPanel {
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  background: var(--panel);
+  overflow: hidden;
+}
+
+.loginPanel {
+  padding: 16px;
+}
+
+.loginPanel h2,
+.logPanel h2 {
+  margin: 0 0 12px;
+  font-size: 13px;
+  letter-spacing: 1px;
+  color: var(--accent);
+}
+
+.loginPanel label {
+  display: block;
+  margin-bottom: 10px;
+  color: var(--muted);
+  font-size: 12px;
+}
+
+.loginPanel input {
+  display: block;
+  width: 100%;
+  margin-top: 5px;
+  padding: 7px 9px;
+  border: 1px solid var(--line);
+  border-radius: 5px;
+  background: #0b1118;
+  color: var(--text);
+  font-family: Consolas, "Cascadia Mono", monospace;
+  font-size: 12px;
+}
+
+.loginPanel button {
+  width: 100%;
+  padding: 9px 10px;
+  border: 1px solid var(--accent);
+  border-radius: 6px;
+  background: transparent;
+  color: var(--accent);
+  cursor: pointer;
+  font-size: 12px;
+}
+
+.loginPanel button:hover {
+  background: rgba(214, 164, 90, 0.12);
+}
+
+.msg {
+  min-height: 18px;
+  margin: 12px 0 0;
+  color: var(--ok);
+  font-size: 12px;
+  word-break: break-word;
+}
+
+.hint {
+  margin-top: 14px;
+  color: var(--muted);
+  font-size: 11px;
+  line-height: 1.5;
+}
+
+.mapPanel {
+  position: relative;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 10px;
+}
+
+.mapPanel canvas {
+  width: 100%;
+  height: 100%;
+  max-height: 100%;
+  border: 1px solid var(--line);
+  border-radius: 6px;
+  background: #0b1118;
+}
+
+.mapLegend {
+  position: absolute;
+  left: 18px;
+  bottom: 18px;
+  padding: 4px 8px;
+  border: 1px solid var(--line);
+  border-radius: 4px;
+  background: rgba(9, 12, 16, 0.75);
+  color: var(--muted);
+  font-size: 11px;
+}
+
+.logPanel {
+  display: flex;
+  flex-direction: column;
+  padding: 12px;
+}
+
+.logPanel pre {
+  flex: 1;
+  margin: 0;
+  overflow: auto;
+  color: var(--muted);
+  font-family: Consolas, "Cascadia Mono", monospace;
+  font-size: 11px;
+  line-height: 1.55;
+  white-space: pre-wrap;
+}
+
+@media (max-width: 1100px) {
+  .world {
+    grid-template-columns: 240px minmax(0, 1fr);
+  }
+
+  .logPanel {
+    display: none;
+  }
+}
+
+@media (max-width: 760px) {
+  .world {
+    grid-template-columns: 1fr;
+    grid-template-rows: auto minmax(0, 1fr);
+  }
+
+  .loginPanel {
+    padding: 10px;
+  }
+}

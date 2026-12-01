@@ -94,6 +94,20 @@ body {
   border-color: rgba(224, 108, 117, 0.45);
 }
 
+.navlink {
+  padding: 7px 12px;
+  border: 1px solid var(--line);
+  border-radius: 6px;
+  color: var(--muted);
+  font-size: 12px;
+  text-decoration: none;
+}
+
+.navlink:hover {
+  border-color: var(--accent);
+  color: var(--accent);
+}
+
 #reload {
   padding: 7px 14px;
   border: 1px solid var(--line);

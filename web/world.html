@@ -1,0 +1,53 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>WAR TABLE · world stream</title>
+  <link rel="stylesheet" href="/style.css">
+  <link rel="stylesheet" href="/world.css">
+</head>
+<body>
+  <header class="hud">
+    <div class="brand">
+      <span class="mark">WT</span>
+      <div>
+        <h1>WAR TABLE</h1>
+        <p>P0.2 · gate → gateway world</p>
+      </div>
+    </div>
+    <div class="chips" aria-live="polite">
+      <span id="status" class="chip">OFFLINE</span>
+      <span id="role" class="chip">role —</span>
+      <span id="frame" class="chip">pack — / frame —</span>
+      <span id="entities" class="chip">entities —</span>
+      <span id="keys" class="chip">keys 0</span>
+      <span id="notices" class="chip">notices 0</span>
+    </div>
+    <a class="navlink" href="/">battle3d</a>
+  </header>
+
+  <main class="world">
+    <section class="loginPanel">
+      <h2>登录 gate</h2>
+      <label>账号 <input id="account" value="gui1" autocomplete="username"></label>
+      <label>Token <input id="token" value="tok-1" autocomplete="off"></label>
+      <button id="login" type="button">登录并订阅 world</button>
+      <p id="loginMsg" class="msg"></p>
+      <p class="hint">gate 默认 127.0.0.1:20031（SSH 隧道）；world 来自 gateway。</p>
+    </section>
+
+    <section class="mapPanel">
+      <canvas id="map" width="960" height="640"></canvas>
+      <div class="mapLegend">world 4000×4000 · 实体按服务端坐标绘制</div>
+    </section>
+
+    <section class="logPanel">
+      <h2>消息</h2>
+      <pre id="log"></pre>
+    </section>
+  </main>
+
+  <script src="/world.js"></script>
+</body>
+</html>

@@ -104,7 +104,7 @@
 - **理由**：Go internal 同时挡住 `internal/pb`、`internal/frame`、`internal/client`、
   `internal/stream`；只补 `streamclient` 仍无法完成登录。
 - **替代**：bridge 放 simple-client（产品代码进能力仓，否）；BFF 自生成 pb（双线产物，暂不采用）。
-- **状态**：accepted（用户确认 2026-12-01）；上游实现待排。
+- **状态**：accepted（用户确认 2026-12-01）；已实现（`simple-client cc36dfb`，bridge 已接入 gate/world）。
 
 ## D15 · P0.3 用 BFF 动态生成 battle3d 数据
 

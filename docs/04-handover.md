@@ -1,9 +1,8 @@
 # 04 · 交接（2026-12-01）
 
 > 新会话请先读完本文，再读 [02-repo-and-build.md](02-repo-and-build.md) 与
-> [05-decisions.md](05-decisions.md)。本仓已有 **P0.1 运行代码**（`campaign_srv` hello +
-> overlay 构建/部署脚本）与 **P0.3 battle3d 回放壳**（`bridge/` + `web/`），
-> 其余能力仍在 `upstream/`。
+> [05-decisions.md](05-decisions.md)。本仓已有 **P0.1 运行代码**、**P0.2 BFF world 流**、
+> **P0.3 battle3d 回放壳**（`bridge/` + `web/`），其余能力仍在 `upstream/`。
 
 ## 1. 本轮做了什么
 
@@ -22,16 +21,20 @@
 5. P0.3 battle3d 静态回放跑通（2026-12-01）：
    - `bridge/` Go BFF：启动时把 `go_replay_920.skrp` 转成 `server_replay_data.js` 并动态提供；
    - `web/` 同源 iframe + HUD；浏览器实测 20 单位/295 帧、零错误、canvas 全亮。
+6. P0.2 BFF 登录/世界跑通（2026-12-01）：
+   - `simple-client cc36dfb` 公共包 `pkg/gateclient`/`pkg/streamclient`；
+   - `bridge/` 登录 gate、订阅 gateway `world`，WS 推 hello/关键帧/增量；
+   - 浏览器 `world.html`：role 26045、72 实体、frames 4→19、console 零错误。
 
 ## 2. 当前状态
 
 | 项 | 状态 |
 |---|---|
-| 运行代码 | **P0.1 `campaign_srv` hello + P0.3 `bridge/`/`web/` 回放壳** |
+| 运行代码 | **P0.1 `campaign_srv` + P0.2 world 流 + P0.3 battle3d 壳** |
 | 设计/交接文档 | 完成（本目录） |
 | 上游 submodule | 已钉（见 `versions.json` / `git submodule status`） |
 | overlay 构建脚本 | 已实现 `build.ps1`（全量 210 Lua；tslua `7.1.0+da9ae99`） |
-| BFF / Web | P0.3 静态/回放已实现；登录/世界流未实现 |
+| BFF / Web | P0.2 登录/world 流与 P0.3 静态回放已实现；6v6 未开始 |
 
 ## 3. 上游 pin（2026-12-01）
 
@@ -52,11 +55,10 @@
 2. **P0.3 battle3d 静态回放**：已完成（2026-12-01）：
    - `bridge/` 启动时转码 `go_replay_920.skrp`，动态提供 `server_replay_data.js`；
    - `web/` iframe + HUD；20 单位/295 帧、零错误、canvas 全亮。
-3. **P0.2 BFF 登录/世界**（下一步）：
-   - 公共包已就绪（`simple-client cc36dfb`：login + stream）；
-   - `bridge/` 登录 gate、连 gateway、WS 推 world；
-   - gate 端口经 SSH 隧道到宿主机。
-4. **P0.4 6v6 真实战斗**：
+3. **P0.2 BFF 登录/世界**：已完成（2026-12-01）：
+   - 公共包 `cc36dfb`；`bridge/` 登录 gate、订阅 gateway `world`，WS 推 hello/关键帧/增量；
+   - 浏览器 `world.html`：role 26045、72 实体、frames 4→19。
+4. **P0.4 6v6 真实战斗**（下一步）：
    - 上游 `battle_orch` 扩 N 单位（开战入口/配对键/结果映射顺序）；
    - campaign_srv 播种 3+3、开战、读 `battle_reports`、发奖（幂等）。
 5. **布阵 + 奖励**：9×9 UI、提交阵容、结算面板。
@@ -74,6 +76,8 @@
   BFF 18080（dev；8080 被 IDE 占用）。
 - 数据库：Mongo/Redis/etcd 按上游 `config/*.ini`；演示可复用现有实例。
 - 容器：`/app/simple-server` 是运行时底座；`logic/lua/game` 初始不存在，由 `deploy/dev.ps1` 同步。
+- P0.2 联调：gate 容器 `launcher/gate` + 20031 SSH 隧道 + 宿主机 gateway `--world-synth`；
+  完整命令见 `bridge/README.md` 的“本地联调”。
 - 开发命令（SSH key `D:/ssh_key/id_rsa`，端口 1000）：
 
 ```powershell
@@ -83,14 +87,15 @@ powershell -NoProfile -File deploy\dev.ps1 -Action status
 powershell -NoProfile -File deploy\dev.ps1 -Action stop
 ```
 
-P0.3 BFF：
+P0.2 / P0.3 BFF：
 
 ```powershell
 cd bridge
 go build -o ../bin/wtbridge.exe .
 cd ..
-.\bin\wtbridge.exe -root .
-# http://127.0.0.1:18080/
+.\bin\wtbridge.exe -root . -gate 127.0.0.1:20031
+# battle3d: http://127.0.0.1:18080/
+# world:    http://127.0.0.1:18080/world.html
 ```
 
 ## 6. 已知风险 / 阻塞
@@ -98,16 +103,17 @@ cd ..
 | 风险 | 说明 | 处理 |
 |---|---|---|
 | overlay 真实编译 | 已通过 P0.1 全量编译（210 Lua）；新增依赖仍需全量编译 | 每次改动跑 `build.ps1` |
-| Go internal | BFF 不能 import `simple-client/internal`（含 pb/frame/client/stream）；公共包已就绪（`cc36dfb`） | 登录/世界流接入 BFF（D4/D14） |
+| Go internal | 公共包已就绪（`cc36dfb`），BFF 已接入 gate/world 流 | 后续 battle/profile 复用（D4/D14） |
 | battle_orch 1v1 | `OnStartBattle` 只收两个 source；`MapBattleResult` 依赖 rec.units 顺序 | 上游扩 N 单位（D9）；按 camp 稳定排序 |
 | battle3d 只离线 | P0.3 已用 BFF 动态数据文件绕过；无实时/追加 API | 实时注入留 P2（D10/D15） |
+| gate 在容器 | 20031 未映射到宿主机 | 本地 SSH 隧道（见 §5 / `bridge/README.md`） |
 | 世界权威 | worldsim 位置、battle_orch 战斗态 | 按 01 §2 分工，不合并 |
 | Fyne 尺寸 | 4000×3000 vs 4000×4000 | 本仓主客户端是 Web；Fyne 仅调试 |
 | 两条 CI | 能力仓/产品仓 | 产品 e2e 是唯一可信验收 |
 
 ## 7. 待拍板 / 开放问题
 
-- **BFF 依赖**：已拍板上游公共包覆盖 login + stream（D14）。
+- **BFF 依赖**：已实现（`simple-client cc36dfb` 公共包，D14）。
 - **P0.3 注入**：已实现（`bridge/` 动态生成 `server_replay_data.js`，D15）。
 - **6v6**：已拍板 P0 先常规 6v6；20v20/101 单位后置（battle3d 已验证 101）。
 - 战争桌是**节点式战役沙盘**还是**连续 3D 地形**？（建议先节点式，可读性更好）
@@ -123,6 +129,7 @@ git submodule status
 git submodule update --init --recursive    # 含 simple-server 的 protocols/skynet
 node -v && go version
 docker ps | grep gsvip || docker start gsvip
+curl -s http://127.0.0.1:18080/api/health    # BFF（P0.2/P0.3，可选）
 ```
 
 - 先读 `docs/04-handover.md`（本文）→ `docs/02-repo-and-build.md` → `docs/05-decisions.md`。

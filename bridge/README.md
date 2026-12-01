@@ -5,58 +5,90 @@
 浏览器唯一入口；把 gate/gateway/SKRP2/campaign_srv 包成简单 JSON/WS API。
 它是**产品边界**：浏览器不碰 TCP/protobuf（登录/世界流由 BFF 代持）。
 
-## 已实现（P0.3，2026-12-01）
+## 已实现（P0.2 / P0.3，2026-12-01）
+
+### 登录 / world 流（P0.2）
+
+- `POST /api/login`：gate `Login` → 保存 roleId/gate_addr/stream_token，并建立 `world` 订阅。
+- `GET /api/world/stream?session=...`：WebSocket；先发 `hello` + 关键帧/历史，再转发增量与 notice。
+- `GET /api/world/state?session=...`：frames/keyFrames/entities/lastPack 统计。
+- `-gate` 默认 `127.0.0.1:20031`；gate 在容器内，本地经 SSH 隧道。
+- 实测：role 26045，world 72 实体；浏览器 WS 收到 2 个关键帧，frames 4→19 持续增长。
+
+### 静态 / battle3d（P0.3）
 
 - 默认 `127.0.0.1:18080`（8080 被 IDE 占用；可用 `-addr` 覆盖）。
 - 启动时调用 `upstream/simple-art/tools/server_replay.mjs`，把 `-skrp` 转成
   `build/replay/server_replay_data.js`。
 - `GET /api/health`、`GET /api/replay`；`/` → `web/`；`/art/**` → `upstream/simple-art`。
-- battle3d 页的 `replay_data.js` 返回空数组，`server_replay_data.js` 返回这一场转码数据，
-  因此页面只加载指定 `.skrp`，不加载 8 MB 演示合集。
-- 实测 `go_replay_920.skrp`：20 单位 / 295 帧；浏览器 `__b3dReady=true`、
-  `errors=[]`、`checkRendered().lit=9216/9216`。
+- battle3d 页的 `replay_data.js` 返回空数组，`server_replay_data.js` 返回这一场转码数据。
+- 实测 `go_replay_920.skrp`：20 单位 / 295 帧；`__b3dReady=true`、`errors=[]`、
+  `checkRendered().lit=9216/9216`。
+
+## 构建与运行
 
 ```powershell
 cd bridge
 go build -o ../bin/wtbridge.exe .
 cd ..
-.\bin\wtbridge.exe -root .
-# http://127.0.0.1:18080/
+.\bin\wtbridge.exe -root . -gate 127.0.0.1:20031
+# battle3d: http://127.0.0.1:18080/
+# world:    http://127.0.0.1:18080/world.html
 ```
 
 | flag | 默认 | 说明 |
 |---|---|---|
 | `-root` | `.` | 仓库根 |
 | `-addr` | `127.0.0.1:18080` | 监听地址 |
+| `-gate` | `127.0.0.1:20031` | gate 地址（登录） |
 | `-skrp` | `battle3d/testdata/go_replay_920.skrp` | 回放输入 |
 | `-node` | `node` | Node 可执行 |
 | `-art` / `-web` / `-cache` | 仓库内默认目录 | 覆盖路径 |
 
+## 本地联调
+
+```powershell
+# gate（容器内）
+ssh -i D:/ssh_key/id_rsa -p 1000 root@127.0.0.1 `
+  "cd /app/simple-server && setsid -f bash launcher/gate > log/gate.out 2>&1 < /dev/null"
+
+# 20031 隧道（宿主机）
+ssh -i D:/ssh_key/id_rsa -p 1000 -N -L 127.0.0.1:20031:127.0.0.1:20031 root@127.0.0.1
+
+# gateway（宿主机；world-synth 便于无 worldsim 联调）
+cd upstream/simple-battle-go
+go build -o ../../bin/wtgateway.exe ./cmd/gateway
+cd ../..
+.\bin\wtgateway.exe --listen 127.0.0.1:20035 --secret ss-local-dev-4f8c1e2a `
+  --battle-secret ss-local-dev-4f8c1e2a --world-synth --world-cities 50 --world-npcs 20
+```
+
+> gateway 即使只跑 world-synth 也要求 `--battle-secret` >=16 字符。
+
+## API
+
+| 状态 | 方法 | 路径 | 说明 |
+|---|---|---|---|
+| 已实现 | POST | `/api/login` | 账号/token → roleId + session |
+| 已实现 | GET | `/api/world/stream` | WS：world hello/关键帧/增量/notice |
+| 已实现 | GET | `/api/world/state` | world 流统计 |
+| 已实现 | GET | `/api/health`、`/api/replay` | 健康 / P0.3 回放统计 |
+| 已实现 | GET | `/` `/art/**` | 静态 Web / simple-art 资产 |
+| 计划 | POST | `/api/march` | 军团 → 目的地；幂等 `request_id` |
+| 计划 | POST | `/api/battle/enter` | 触发战斗；返回 battleId |
+| 计划 | GET | `/api/battle/:id/stream` | WS：SKRP2 尾部/网关战斗流 |
+| 计划 | GET | `/api/profile` | 等级/资源/章节/英雄 |
+| 计划 | POST | `/api/claim` | 领奖；幂等 |
+
 ## 依赖
 
-- `simple-client` 的**公共包（登录 + stream，D4/D14）**；禁止 import `internal/**`。
-- gate 的登录/心跳协议（复用 simple-client 的生成类型）。
-- gateway 的 stream 连接（world/battle）。
-- campaign_srv 的内部 API（gRPC/JSON，二选一，P0 定）。
+- `simple-client` 公共包 `pkg/gateclient` / `pkg/streamclient`（cc36dfb，D14）；
+  禁止 import `internal/**`。
+- gateway 的 `world` / `battle:<id>` 流。
+- campaign_srv 的内部 API（P0.4 起）。
 
-## API（计划）
+## 下一步（P0.4）
 
-| 方法 | 路径 | 说明 |
-|---|---|---|
-| POST | `/api/login` | 账号/token → roleId + 会话 |
-| GET | `/api/world/stream` | WS：world 快照/增量/通知 |
-| POST | `/api/march` | 军团 → 目的地；幂等 `request_id` |
-| POST | `/api/battle/enter` | 到达/触发战斗；返回 battleId |
-| GET | `/api/battle/:id/stream` | WS：SKRP2 尾部/网关战斗流 |
-| GET | `/api/profile` | 等级/资源/章节/英雄 |
-| POST | `/api/claim` | 领奖；幂等 |
-| GET | `/` `/art/**` | 静态 Web/资产 |
-
-## 下一步（P0.2）
-
-1. 上游暴露公共包（登录 + stream；D14）；
-2. 登录 gate，拿到 `gate_addr`/`stream_token`；
-3. 连 gateway `world`，把关键帧/增量转成 WS JSON；
-4. 浏览器最小页能收到 1 个关键帧 + 后续增量。
-
-> 不在 P0 做鉴权重放/限流/多租户；先保证真实链路。
+1. 上游 `battle_orch` 扩 N 单位（开战入口/配对键/结果映射顺序）；
+2. campaign_srv 播种 3+3、开战、读 `battle_reports`；
+3. BFF 接 battle 流/回放与发奖。

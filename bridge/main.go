@@ -19,11 +19,13 @@ type app struct {
 	skrp     string
 	dataPath string
 	data     *ReplayData
+	hub      *worldHub
 }
 
 func main() {
 	root := flag.String("root", ".", "repository root")
 	addr := flag.String("addr", "127.0.0.1:18080", "HTTP listen address")
+	gate := flag.String("gate", "127.0.0.1:20031", "gate address for /api/login")
 	node := flag.String("node", "node", "node executable")
 	skrp := flag.String("skrp", "", "SKRP2 file (default: battle3d testdata/go_replay_920.skrp)")
 	art := flag.String("art", "", "simple-art root (default: <root>/upstream/simple-art)")
@@ -45,6 +47,7 @@ func main() {
 	if err := a.validate(); err != nil {
 		log.Fatalf("config: %v", err)
 	}
+	a.hub = newWorldHub(*gate)
 
 	data, err := generateReplay(*node, a.artRoot, a.skrp, a.cacheDir)
 	if err != nil {
@@ -56,6 +59,9 @@ func main() {
 	mux := http.NewServeMux()
 	mux.HandleFunc("/api/health", a.handleHealth)
 	mux.HandleFunc("/api/replay", a.handleReplay)
+	mux.HandleFunc("/api/login", a.hub.handleLogin)
+	mux.HandleFunc("/api/world/stream", a.hub.handleWorldStream)
+	mux.HandleFunc("/api/world/state", a.hub.handleWorldState)
 	mux.HandleFunc("/", a.handleRoot)
 
 	srv := &http.Server{
@@ -64,6 +70,7 @@ func main() {
 		ReadHeaderTimeout: 5 * time.Second,
 	}
 	log.Printf("wtbridge: http://%s/ art=%s", *addr, a.artRoot)
+	log.Printf("wtbridge: gate=%s", *gate)
 	log.Printf("wtbridge: skrp=%s units=%d frames=%d kills=%d",
 		filepath.Base(a.skrp), data.Report.Stats.Units, data.Report.Stats.Frames, data.Report.Stats.Kills)
 	if err := srv.ListenAndServe(); err != nil && err != http.ErrServerClosed {
@@ -125,11 +132,12 @@ func (a *app) handleRoot(w http.ResponseWriter, r *http.Request) {
 
 func (a *app) handleHealth(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, map[string]any{
-		"ok":     true,
-		"skrp":   filepath.Base(a.skrp),
-		"units":  a.data.Report.Stats.Units,
-		"frames": a.data.Report.Stats.Frames,
-		"kills":  a.data.Report.Stats.Kills,
+		"ok":       true,
+		"skrp":     filepath.Base(a.skrp),
+		"units":    a.data.Report.Stats.Units,
+		"frames":   a.data.Report.Stats.Frames,
+		"kills":    a.data.Report.Stats.Kills,
+		"sessions": a.hub.count(),
 	})
 }
 

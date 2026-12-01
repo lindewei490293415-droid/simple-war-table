@@ -15,6 +15,11 @@
 - 领奖重复请求不重复发；服务重启后档案可恢复。
 - 输出：`[WT-E2E] PASS frames=... events=... reward=...`。
 
+## 已跑通（P0.2，2026-12-01）
+
+- gate 登录 role 26045；BFF `/api/world/stream` 收到 72 实体 / 2 关键帧；
+- 浏览器 `world.html`：frames 4→19 持续增长，console 零错误。
+
 ## 已跑通（P0.3，2026-12-01）
 
 - `bridge/` + `web/`：`go_replay_920.skrp` 20 单位 / 295 帧全帧播放；
