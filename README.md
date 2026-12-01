@@ -1,7 +1,7 @@
 # simple-war-table
 
 > **WAR TABLE · 3D 远征** —— 基于 `simple-*` 技术栈的可玩 3D SLG 竖切。
-> 当前阶段：**P0.1 overlay hello 已跑通**（campaign_srv 最小服务；上游能力仓已钉版本）。
+> 当前阶段：**P0.1 overlay hello + P0.3 battle3d 静态回放已跑通**（上游能力仓已钉版本）。
 
 ## 这是什么
 
@@ -77,16 +77,29 @@ git submodule update --init --recursive
 3. 环境：Docker `gsvip`、Node 18+、Go 1.22+、tslua 工具链（见 handover）。
 4. 第一个里程碑：**P0 3D 战役**（布阵 + 真实 6v6 战斗 + battle3d + 奖励）。
 
-## 快速验证（P0.1）
+## 快速验证（P0.1 / P0.3）
+
+P0.1（overlay + campaign_srv）：
 
 ```powershell
 powershell -NoProfile -File build.ps1
 powershell -NoProfile -File deploy\dev.ps1 -Action all
 ```
 
+P0.3（battle3d 静态回放）：
+
+```powershell
+cd bridge
+go build -o ../bin/wtbridge.exe .
+cd ..
+.\bin\wtbridge.exe -root .
+# 浏览器打开 http://127.0.0.1:18080/
+```
+
 - `build.ps1`：overlay 全量编译（上游 `src/{framework,pb,service,share}` + `game`）。
 - `deploy\dev.ps1`：`build|sync|start|stop|restart|status|all`，经 SSH 同步到容器 `gsvip`。
-- 成功标志：容器日志出现 `[CAMPAIGN] BOOT_OK` 与 `CAMPAIGN_READY`。
+- P0.1 成功标志：容器日志出现 `[CAMPAIGN] BOOT_OK` 与 `CAMPAIGN_READY`。
+- P0.3 成功标志：HUD 显示 `READY / units 20 / frames 295 / errors 0`。
 
 ## 纪律
 

@@ -21,28 +21,35 @@ simple-server 底座（engine/skynet + logic/lua + config）
 | worldsim | 50060（line）/ 50061（RPC） |
 | gateway | 50062（ctrl）/ 50063（stream） |
 | battle_orch | 20037（gRPC）/ 21037（debug） |
-| BFF | TBD（建议 8080） |
+| BFF | 18080（dev；8080 被 IDE 占用） |
 
 > 同一 world 的 battle_orch 多实例必须不同端口（上游约束）。
 
-## 已实现（P0.1，2026-12-01）
+## 已实现（P0.1 / P0.3，2026-12-01）
 
 - `build.ps1`（仓根）：overlay 构建，复制上游 `src/{framework,pb,service,share}` + `game`；
 - `deploy/dev.ps1`：`-Action build|sync|start|stop|restart|status|all`，经 SSH
   （`D:/ssh_key/id_rsa`，端口 1000）同步到容器 `/app/simple-server`；
 - `deploy/config/campaign.ini`：`start = "game/service/campaign_srv.lua"`，debug console 21038；
-- `deploy/launcher/campaign`：容器启动脚本。
+- `deploy/launcher/campaign`：容器启动脚本；
+- `bridge/`（宿主机，不部署到容器）：P0.3 BFF，默认 `127.0.0.1:18080`，
+  启动时转码 `.skrp` 并提供 battle3d 回放数据。
 
 ```powershell
 powershell -NoProfile -File build.ps1
 powershell -NoProfile -File deploy\dev.ps1 -Action all
+
+cd bridge
+go build -o ../bin/wtbridge.exe .
+cd ..
+.\bin\wtbridge.exe -root .
+# http://127.0.0.1:18080/
 ```
 
 ## 待实现
 
-1. P0.3：battle3d 静态回放（BFF/静态服务器动态提供 `server_replay_data.js`）。
-2. P0.2：BFF 登录/世界（依赖上游公共包，D14）。
-3. P0.4：battle-service / worldsim / gateway / battle_orch 全栈编排与 6v6。
+1. P0.2：BFF 登录/世界（依赖上游公共包，D14）。
+2. P0.4：battle-service / worldsim / gateway / battle_orch 全栈编排与 6v6。
 
 ## 纪律
 

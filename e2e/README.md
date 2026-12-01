@@ -15,6 +15,12 @@
 - 领奖重复请求不重复发；服务重启后档案可恢复。
 - 输出：`[WT-E2E] PASS frames=... events=... reward=...`。
 
+## 已跑通（P0.3，2026-12-01）
+
+- `bridge/` + `web/`：`go_replay_920.skrp` 20 单位 / 295 帧全帧播放；
+- 浏览器：`__b3dReady=true`、`__b3dErrors=[]`、`checkRendered().lit=9216/9216`；
+- 播放中 idx 204→216，`runtime.playing=true`。
+
 ## 手段
 
 - 复用上游：`simple-battle-go/scripts/e2e-replay.ps1`（录制+转码+页面检查）、
@@ -22,8 +28,8 @@
 - 本仓新增：全栈编排、游戏 API 断言、battle3d 嵌入页验收。
 - 浏览器检查用 Edge/Chrome CDP，零第三方依赖；缺浏览器时 SKIP 不判红。
 
-## 第一个任务
+## 下一步
 
-1. 把上游 `e2e-replay.ps1` 的“录制→转码→页面”跑通，作为 P0.3 基线；
+1. P0.3 静态回放已用本仓 `bridge/` 跑通；把浏览器断言固化成脚本（P0.6）。
 2. 本仓 `p0.ps1` 在此基础上加 campaign_srv/BFF/奖励断言；
 3. 输出统一 PASS 行与截图路径。

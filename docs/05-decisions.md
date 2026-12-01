@@ -113,4 +113,4 @@
 - **理由**：battle3d 的 `ALL = window.__BATTLES__` 在页面加载时绑定，且无 `postMessage`/
   追加 API；动态文件零上游改动，也与 P2 实时注入解耦。
 - **替代**：上游加 `loadBattle/appendFrames` API（留 P2）；复制 battle3d 源码（D5 禁止）。
-- **状态**：accepted（用户确认 2026-12-01）。
+- **状态**：accepted（用户确认 2026-12-01）；P0.3 已实现（`bridge/` + `web/`）。

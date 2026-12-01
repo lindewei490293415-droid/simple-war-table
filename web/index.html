@@ -1,0 +1,31 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>WAR TABLE · battle3d</title>
+  <link rel="stylesheet" href="/style.css">
+</head>
+<body>
+  <header class="hud">
+    <div class="brand">
+      <span class="mark">WT</span>
+      <div>
+        <h1>WAR TABLE</h1>
+        <p>P0.3 · SKRP2 → battle3d</p>
+      </div>
+    </div>
+    <div class="chips" aria-live="polite">
+      <span id="status" class="chip">LOADING</span>
+      <span id="units" class="chip">units —</span>
+      <span id="frames" class="chip">frames —</span>
+      <span id="errors" class="chip">errors 0</span>
+    </div>
+    <button id="reload" type="button">重载</button>
+  </header>
+  <main class="stage">
+    <iframe id="stage" title="battle3d replay" src="/art/experiments/battle3d/index.html?battle=0"></iframe>
+  </main>
+  <script src="/app.js"></script>
+</body>
+</html>

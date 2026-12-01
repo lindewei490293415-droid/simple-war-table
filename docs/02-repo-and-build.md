@@ -98,6 +98,10 @@ powershell -NoProfile -File deploy\dev.ps1 -Action all
 
 职责：浏览器唯一入口；把 gate/gateway/SKRP2/campaign_srv 包成简单 API。
 
+**P0.3 已实现（静态/回放）**：`GET /api/health`、`GET /api/replay`；`/` → `web/`；
+`/art/**` → `simple-art`；battle3d 的 `replay_data.js` 返回空数组、`server_replay_data.js`
+由启动时转码的 `.skrp` 提供（D15）。开发端口 18080（8080 被 IDE 占用）。
+
 - **登录/会话**：`POST /api/login` → gate `Login` → roleId + stream token。
 - **世界流**：`GET /api/world/stream`（WS）→ gateway `world` 流（AOI/续传/通知）。
 - **游戏指令**：`POST /api/march`、`POST /api/battle/enter`、`GET /api/profile`、
@@ -114,8 +118,8 @@ powershell -NoProfile -File deploy\dev.ps1 -Action all
   `heroes3d` 英雄资产；城市/据点/军团用程序化低模 + 旗帜；相机环绕/缩放/点击。
 - **布阵**：9×9 板（`arena3d` 视觉基座）；从英雄池拖放；职业/技能/克制提示；
   提交到 campaign_srv 校验。
-- **战斗**：`battle3d` 以 iframe 嵌入，`postMessage` 传战报/控制；隐藏其侧栏，
-  由产品 HUD 包裹；实时模式后续接注入 API。
+- **战斗**：`battle3d` 以同源 iframe 嵌入，父页读 `window.__b3d` 做 HUD/验收；
+  P0.3 用 BFF 动态数据文件（D15），实时注入 API 留 P2。
 - **资源**：从 `upstream/simple-art` 静态服务，不复制源码；需要改渲染器就上游改。
 
 ## 6. 内容（`content/`）
@@ -174,5 +178,6 @@ powershell -NoProfile -File deploy\dev.ps1 -Action all
 - submodule 嵌套（simple-server 的 protocols/skynet、simple-client 的 protocols）要
   `git submodule update --init --recursive`。
 - Go internal 规则：BFF 依赖上游公共包（登录 + stream，D14），否则只能把 bridge 放 simple-client。
-- battle3d 实时/嵌入 API 与 SKRP2 Flush 需要上游小改；不要用复制规避。
+- battle3d 无 `postMessage`/追加 API：P0.3 用 BFF 动态 `server_replay_data.js` 绕过；
+  实时/嵌入 API 与 SKRP2 Flush 留 P2；不要用复制规避。
 - 两条 CI（能力仓/产品仓）都要维护；产品 e2e 是唯一可信验收。

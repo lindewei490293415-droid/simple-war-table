@@ -10,7 +10,7 @@
 |---|---|---|
 | P0.1 overlay hello（已完成 2026-12-01） | `build/ts/src/{framework,pb,service,share,game}` 共同根；hello `campaign_srv` | tslua 全量编译 210 Lua；容器 `[CAMPAIGN] BOOT_OK` + `CAMPAIGN_READY` |
 | P0.2 BFF 登录/世界 | `bridge/` 登录 gate、连 gateway、WS 推 world；依赖上游公共包（login+stream，D14） | 浏览器/脚本能收到 world 关键帧与增量 |
-| P0.3 battle3d 静态回放 | BFF 把 `.skrp` 动态转成 `server_replay_data.js`（D15）；`web/` 嵌入 battle3d | 一份真实 `.skrp` 在 battle3d 全帧播放、零 JS 异常 |
+| P0.3 battle3d 静态回放（已完成 2026-12-01） | BFF 把 `.skrp` 动态转成 `server_replay_data.js`（D15）；`web/` iframe + `__b3d` | `go_replay_920` 20 单位/295 帧；`__b3dReady=true`、`errors=[]`、`lit=9216/9216` |
 | P0.4 真实 6v6 | campaign_srv 调 battle_orch（先扩多单位）→ battle-service；产出 `.skrp` | `battle_reports` 有 6 单位结果；battle3d 能播这场 |
 | P0.5 布阵 + 奖励 | 9×9 布阵 UI；提交阵容；结算/发奖/幂等 | 选阵容 → 开战 → 领奖；重复请求不重复发奖 |
 | P0.6 e2e | 一键脚本：起服务 → 打一场 → 转 battle3d → 浏览器验收 | `e2e/p0.ps1`（待实现）PASS，输出帧数/奖励/截图 |
@@ -20,7 +20,7 @@
 - `simple-server`：`battle_orch` 开战入口支持 N 个单位（`BuildTeams` 已支持）。
 - `simple-battle-go`：录制器每帧 Flush / `--replay-live`（P0.3 可先离线，P2 再实时）。
 - `simple-client`：公开公共包（登录 + `streamclient`；D4/D14）。
-- `simple-art`：battle3d 实时/注入 API 留 P2；P0.3 走 BFF 动态数据文件（D15）。
+- `simple-art`：P0.3 已用 BFF 动态数据文件，不改 battle3d；实时/注入 API 留 P2。
 
 ## P1 · 战争桌
 
