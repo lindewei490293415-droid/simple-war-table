@@ -72,13 +72,13 @@ cd ../..
 | 已实现 | POST | `/api/login` | 账号/token → roleId + session |
 | 已实现 | GET | `/api/world/stream` | WS：world hello/关键帧/增量/notice |
 | 已实现 | GET | `/api/world/state` | world 流统计 |
-| 已实现 | GET | `/api/health`、`/api/replay` | 健康 / SKRP 回放统计（P0.3、P0.4 共用） |
+| 已实现 | GET | `/api/health`、`/api/replay` | 健康 / SKRP 回放统计（P0.3/P0.4/P0.5） |
+| 已实现 | POST | `/api/battle/start` | 布阵开战：`{role, request_id, lineup[3]}` → 战报 + 回放 |
+| 已实现 | POST | `/api/claim` | 领奖：`{role, battle_id}`；同一 battle 只入账一次 |
+| 已实现 | GET | `/api/profile` | 档案：`?role=` → 金/经验/战绩 |
 | 已实现 | GET | `/` `/art/**` | 静态 Web / simple-art 资产 |
 | 计划 | POST | `/api/march` | 军团 → 目的地；幂等 `request_id` |
-| 计划 | POST | `/api/battle/enter` | 触发战斗；返回 battleId |
 | 计划 | GET | `/api/battle/:id/stream` | WS：SKRP2 尾部/网关战斗流 |
-| 计划 | GET | `/api/profile` | 等级/资源/章节/英雄 |
-| 计划 | POST | `/api/claim` | 领奖；幂等 |
 
 ## 依赖
 
@@ -99,4 +99,35 @@ BFF 本身不需要新接口：campaign_srv 打出真实 6v6 后，`.skrp` 用 `
 - 启动时把 `.skrp` 转 `build/replay/server_replay_data.js`（D15），`/api/replay` 为统计。
 - 实跑 battle 900027：6 单位 / 2 阵营 / 112 帧 / 4 击杀 / finalHash `0235e51d`，
   `checkRendered().lit=9216/9216`。
-- 待办（P0.5/P0.6）：战斗触发（`POST /api/battle/enter`）、battle 流、领奖幂等。
+- 待办（P0.6）：战斗触发走正式 API 的兜底、battle 流、一键 e2e。
+
+## P0.5 布阵 + 结算（已完成 2026-12-02）
+
+```powershell
+.\bin\wtbridge.exe -root . -gate 127.0.0.1:20031 -campaign 127.0.0.1:21038
+# 布阵页 http://127.0.0.1:18080/lineup.html
+```
+
+- `POST /api/battle/start`：BFF 校验 role/request_id/3 格，转 `CAMPAIGN_FIGHT`
+  （campaign 播种 6 单位 → battle_orch → 等 `battle_reports`），再用
+  `CAMPAIGN_REPLAY` 按 6 KB 分块取回 `.skrp`，转码后热切换 `server_replay_data.js`。
+- `POST /api/claim`：转 `CAMPAIGN_CLAIM`；campaign 的 `campaign_profiles.claims[battleId]`
+  是幂等键，重复请求返回 `replayed=true`、金币/经验不重复加。
+- 实测：battle 900031 胜利 / 101 帧 / 6 单位；lineup 页金 130→230、经验 40→70；
+  重复 claim 后仍 230/70；分块取回的 `.skrp` md5 与容器文件一致。
+
+**campaign 通道（dev-only）**：BFF 经 skynet 调试控制台（`-campaign`，默认
+`127.0.0.1:21038`）发 `dbgcmd :<addr> CAMPAIGN_*`，服务地址每次 `list` 解析；
+宿主机需先建隧道（容器内 21038 只监听 127.0.0.1）：
+
+```powershell
+ssh -N -L 21038:127.0.0.1:21038 -p 1000 -i D:/ssh_key/id_rsa root@127.0.0.1
+```
+
+> 这是一条开发期通道（文本协议、无鉴权），P1 换成正式服务 API；不要在公网暴露 21038。
+
+## 下一步（P0.6）
+
+1. `e2e/p0.ps1`：起服务 → 布阵开战 → 浏览器断言 → 截图/PASS 行。
+2. `POST /api/march` 与世界流里的战斗锚点。
+3. 用正式 RPC/HTTP 替换调试控制台通道。

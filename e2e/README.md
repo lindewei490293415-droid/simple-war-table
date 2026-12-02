@@ -35,6 +35,16 @@
 - BFF `-skrp build/replay/900027.skrp` → battle3d：`units 6`、`frames 112`、
   `__b3dErrors=[]`、`checkRendered().lit=9216/9216`；seek 末帧（111）仍可渲染（15 draw）。
 
+## 已跑通（P0.5，2026-12-02）
+
+- 布阵页 `web/lineup.html`：9×9（81 格 / 我方 36 格）、3 英雄、
+  `POST /api/battle/start` → battle 900031（胜 / 101 帧 / 6 单位 / `alive=2`）；
+- iframe battle3d：`__b3dReady=true`、`__b3dErrors=[]`、`checkRendered().lit=9216/9216`，
+  播放到末帧 idx=100；
+- 结算：`POST /api/claim` 金 130→230、经验 40→70；重复 claim `replayed=true` 且数值不变；
+- 幂等：同一 `request_id` 重放开战返回原 battle（900028/900032 均验证 `replayed=true`）；
+- 回放取回：`CAMPAIGN_REPLAY` 6 KB 分块重组后 md5 与容器 `.skrp` 一致。
+
 ## 手段
 
 - 复用上游：`simple-battle-go/scripts/e2e-replay.ps1`（录制+转码+页面检查）、

@@ -1,0 +1,83 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>WAR TABLE · 布阵</title>
+  <link rel="stylesheet" href="/lineup.css">
+</head>
+<body>
+  <header class="bar">
+    <div class="brand">
+      <span class="mark">WT</span>
+      <div>
+        <h1>WAR TABLE</h1>
+        <p>P0.5 · 布阵 → 6v6 → 结算</p>
+      </div>
+    </div>
+    <div class="profile" id="profile">
+      <span class="kv">role <b id="role">26045</b></span>
+      <span class="kv">gold <b id="gold">—</b></span>
+      <span class="kv">exp <b id="exp">—</b></span>
+      <span class="kv">战绩 <b id="record">—</b></span>
+    </div>
+    <nav class="nav">
+      <a href="/">battle3d 回放</a>
+      <a href="/world.html">世界流</a>
+      <button id="reloadProfile" type="button">刷新档案</button>
+    </nav>
+  </header>
+
+  <main class="layout">
+    <section class="panel board-panel">
+      <div class="panel-head">
+        <h2>布阵</h2>
+        <span class="sub">9×9 · 我方左四列</span>
+      </div>
+      <div class="board-wrap">
+        <div class="axis top"><span>我方后排</span><span>战线</span><span>敌方</span></div>
+        <div class="board" id="board" role="grid" aria-label="9x9 布阵棋盘"></div>
+      </div>
+      <div class="board-foot">
+        <span id="hint">选左侧英雄，然后点亮我方区域（左 4 列）。</span>
+        <button id="random" type="button" class="ghost">随机布阵</button>
+      </div>
+    </section>
+
+    <aside class="panel side">
+      <div class="panel-head">
+        <h2>出征</h2>
+        <span class="sub">3 个单位</span>
+      </div>
+      <div class="roster" id="roster"></div>
+      <button id="start" type="button" class="primary">开 战</button>
+      <p class="msg" id="msg" aria-live="polite"></p>
+
+      <div class="result" id="result" hidden>
+        <div class="result-head">
+          <span class="verdict" id="verdict">—</span>
+          <span class="battle" id="battle">battle —</span>
+        </div>
+        <dl class="stats">
+          <div><dt>帧数</dt><dd id="frames">—</dd></div>
+          <div><dt>单位</dt><dd id="units">—</dd></div>
+          <div><dt>存活</dt><dd id="alive">—</dd></div>
+          <div><dt>奖励</dt><dd id="reward">—</dd></div>
+        </dl>
+        <button id="claim" type="button" class="gold">领取奖励</button>
+        <p class="msg" id="claimMsg"></p>
+      </div>
+    </aside>
+  </main>
+
+  <section class="stage" id="stageWrap" hidden>
+    <div class="panel-head">
+      <h2>战斗回放</h2>
+      <span class="sub" id="stageSub">battle3d · SKRP2</span>
+    </div>
+    <iframe id="stage" title="battle3d replay"></iframe>
+  </section>
+
+  <script src="/lineup.js"></script>
+</body>
+</html>

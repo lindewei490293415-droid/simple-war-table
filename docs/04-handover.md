@@ -1,8 +1,8 @@
-# 04 · 交接（2026-12-01）
+# 04 · 交接（2026-12-02）
 
 > 新会话请先读完本文，再读 [02-repo-and-build.md](02-repo-and-build.md) 与
 > [05-decisions.md](05-decisions.md)。本仓已有 **P0.1 运行代码**、**P0.2 BFF world 流**、
-> **P0.3 battle3d 回放壳**、**P0.4 真实 6v6**（`bridge/` + `web/` + `game/`），其余能力仍在 `upstream/`。
+> **P0.3 battle3d 回放壳**、**P0.4 真实 6v6**、**P0.5 布阵+结算**（`bridge/` + `web/` + `game/`），其余能力仍在 `upstream/`。
 
 ## 1. 本轮做了什么
 
@@ -34,16 +34,26 @@
      112 帧/finalHash `0235e51d`；`build/replay/900027.skrp` 41 KB（badRecords=0）；
    - battle3d：`http://127.0.0.1:18080/`（BFF `-skrp build/replay/900027.skrp`）
      units 6 / frames 112 / `__b3dErrors=[]` / `checkRendered().lit=9216/9216`，末帧 111 可渲染。
+8. P0.5 布阵 + 结算跑通（2026-12-02）：
+   - `battle_core.ts`：9×9 阵型校验/解析、阵型→6 单位计划（世界锚点不动，只改 gx/gy）、
+     奖励表；`node --test` 8/8；
+   - `campaign_srv`：`CAMPAIGN_FIGHT`（request_id 幂等）/`CLAIM`/`PROFILE`/`RESET`/`REPLAY`
+     （6 KB 分块），档案写 `campaign_profiles`；overlay 211 Lua；
+   - `bridge/`：`POST /api/battle/start`、`POST /api/claim`、`GET /api/profile`；
+     开战后分块取回 `.skrp` → 转码 → 热切换 `server_replay_data.js`；
+   - `web/lineup.html`：9×9 棋盘（左 4 列）+ 3 英雄 + 随机 + 开战 + 结算 + 领奖；
+   - 实测 900031：胜利 / 101 帧 / 6 单位；lineup 页金 130→230、经验 40→70；
+     重复 claim `replayed=true` 且数值不变；分块 `.skrp` md5 与容器一致。
 
 ## 2. 当前状态
 
 | 项 | 状态 |
 |---|---|
-| 运行代码 | **P0.1 `campaign_srv` + P0.2 world 流 + P0.3 battle3d 壳 + P0.4 真实 6v6** |
+| 运行代码 | **P0.1 `campaign_srv` + P0.2 world 流 + P0.3 battle3d 壳 + P0.4 真实 6v6 + P0.5 布阵/结算** |
 | 设计/交接文档 | 完成（本目录） |
 | 上游 submodule | 已钉（见 `versions.json` / `git submodule status`） |
 | overlay 构建脚本 | 已实现 `build.ps1`（全量 211 Lua；tslua `7.1.0+da9ae99`） |
-| BFF / Web | P0.2 登录/world 流 + P0.3 静态回放 + P0.4 6v6 播放均已实现；奖励未开始 |
+| BFF / Web | P0.2 登录/world 流 + P0.3 回放 + P0.4 6v6 + P0.5 布阵/发奖均已实现；章节/成长未开始 |
 
 ## 3. 上游 pin（2026-12-01）
 
@@ -71,8 +81,11 @@
    - 上游 `battle_orch` N 单位（`dda65dd`）；`campaign_srv` 播种 3+3 → 开战 → 读
      `battle_reports`；`.skrp` 由 battle3d 全帧播放（units 6 / frames 112）。
    - 命令见 §5「P0.4 6v6 联调」；发奖/幂等仍属 P0.5。
-5. **布阵 + 奖励**（下一步）：9×9 UI、提交阵容、结算面板、发奖幂等。
-6. **e2e**：一键起服务 → 打一场 → battle3d → 浏览器验收 → 截图/指标。
+5. **P0.5 布阵 + 奖励**：已完成（2026-12-02）：
+   - 9×9 棋盘（左 4 列）3 英雄；`POST /api/battle/start` → campaign 播种/开战/等战报；
+   - `POST /api/claim` 幂等（`campaign_profiles.claims[battleId]`）；回放分块取回并热切换；
+   - 命令/接口见 §5「P0.5 布阵联调」。
+6. **P0.6 e2e**（下一步）：一键起服务 → 布阵开战 → battle3d → 浏览器验收 → 截图/指标。
 
 ## 5. 环境
 
@@ -126,16 +139,45 @@ ssh -n -i D:/ssh_key/id_rsa -p 1000 root@127.0.0.1 "bash /app/simple-server/shel
 - 复跑前若 `worldsim_spawn_request_conflict`：worldsim 无 `--state` 但 request ledger 残留，
   重启 worldsim 即可；`battle_orch` 报 `usage_source_a` 则是容器 Lua 旧，重跑 `deploy\dev.ps1`。
 
+P0.5 布阵联调（BFF 经调试控制台找 campaign，先建 21038 隧道）：
+
+```powershell
+ssh -N -L 21038:127.0.0.1:21038 -p 1000 -i D:/ssh_key/id_rsa root@127.0.0.1   # 单独窗口常驻
+.\bin\wtbridge.exe -root . -gate 127.0.0.1:20031 -campaign 127.0.0.1:21038
+# 布阵页 http://127.0.0.1:18080/lineup.html
+```
+
+```bash
+curl -s -X POST http://127.0.0.1:18080/api/battle/start -H 'Content-Type: application/json' \
+  -d '{"role":26045,"request_id":"e2e-1","lineup":[{"unit_id":1,"row":4,"col":1},{"unit_id":2,"row":2,"col":2},{"unit_id":3,"row":6,"col":2}]}'
+curl -s -X POST http://127.0.0.1:18080/api/claim -H 'Content-Type: application/json' \
+  -d '{"role":26045,"battle_id":900031}'
+curl -s "http://127.0.0.1:18080/api/profile?role=26045"
+```
+
+- 判据：`/api/battle/start` 返回 `ok=true`、`report.units=6`、`play.report.stats.frames>0`；
+  `skrp` 为 `<battle_id>.skrp`；`claimed=false`。
+- 幂等：同一 `request_id` 再调 → `replayed=true`、不新开战；同一 `battle_id` 再 claim →
+  `replayed=true`、`gold/exp` 不变（900031 实测 230/70 两次一致）。
+- 服务端命令（容器内）：`CAMPAIGN_FIGHT <role>|<rid>|<u,r,c;...>`、
+  `CAMPAIGN_CLAIM <role>|<bid>`、`CAMPAIGN_PROFILE <role>`、`CAMPAIGN_RESET <role>`（清档案）、
+  `CAMPAIGN_REPLAY <bid>|<chunk>`（6 KB base64 分块）。
+- campaign 重启后 BFF 无需重启：每次调用先 `list` 解析 `campaign_srv` 地址。
+- BFF 转码用 `build/replay/next-<bid>/` 再原子换入；Windows 偶发目录占用只影响清理，不影响播放。
+
 ## 6. 已知风险 / 阻塞
 
 | 风险 | 说明 | 处理 |
 |---|---|---|
-| overlay 真实编译 | 已通过 P0.1 全量编译（210 Lua）；新增依赖仍需全量编译 | 每次改动跑 `build.ps1` |
+| overlay 真实编译 | 已通过 P0.1 全量编译（211 Lua）；新增依赖仍需全量编译 | 每次改动跑 `build.ps1` |
 | Go internal | 公共包已就绪（`cc36dfb`），BFF 已接入 gate/world 流 | 后续 battle/profile 复用（D4/D14） |
 | battle_orch 多单位 | 已扩 N 单位（`dda65dd`）并在 6v6 实跑验证；`rec.units` 按 camp/source 排序 | 20v20/101 单位未验；改多单位先查上游排序契约 |
 | battle-service 二进制 | 容器旧二进制没有 `-replay-dir`，会静默不落 `.skrp` | 用 `simple-battle-go` 重编 `GOOS=linux` 并替换（本批已做，备份 `battle-service.pre_p04`） |
 | dev 凭据入库 | `deploy/config/campaign.ini` 含私服 Mongo 账号（dev 集群） | 公开仓库/正式环境前改为独立库或凭据注入，不复用生产账号 |
 | battle3d 只离线 | P0.3 已用 BFF 动态数据文件绕过；无实时/追加 API | 实时注入留 P2（D10/D15） |
+| BFF↔campaign 通道 | P0 走 skynet 调试控制台（文本、无鉴权、需 21038 隧道） | 仅 dev；P1 换正式服务 API，公网不要暴露 21038 |
+| 发奖幂等 | 以 `campaign_profiles.claims[battleId]` 为键；单 campaign 实例 | 多实例前改成 `FindOneAndUpdate` 原子发奖 |
+| 档案增长 | `requests/claims` 无上限（每场一条） | P3 滚动归档；P0 量级无影响 |
 | gate 在容器 | 20031 未映射到宿主机 | 本地 SSH 隧道（见 §5 / `bridge/README.md`） |
 | 世界权威 | worldsim 位置、battle_orch 战斗态 | 按 01 §2 分工，不合并 |
 | Fyne 尺寸 | 4000×3000 vs 4000×4000 | 本仓主客户端是 Web；Fyne 仅调试 |
@@ -146,8 +188,8 @@ ssh -n -i D:/ssh_key/id_rsa -p 1000 root@127.0.0.1 "bash /app/simple-server/shel
 - **BFF 依赖**：已实现（`simple-client cc36dfb` 公共包，D14）。
 - **P0.3 注入**：已实现（`bridge/` 动态生成 `server_replay_data.js`，D15）。
 - **6v6**：已拍板 P0 先常规 6v6；20v20/101 单位后置（battle3d 已验证 101）。
+- **布阵交互**：P0.5 先点选/互换 + 随机（`web/lineup.html`）；拖放/英雄池/克制提示后置。
 - 战争桌是**节点式战役沙盘**还是**连续 3D 地形**？（建议先节点式，可读性更好）
-- 布阵是**全手动拖放**还是自动推荐 + 微调？
 - 战斗实时是**必须**还是 P0 先离线回放？
 - 产品是否公开仓库/是否加 License？
 
@@ -159,7 +201,8 @@ git submodule status
 git submodule update --init --recursive    # 含 simple-server 的 protocols/skynet
 node -v && go version
 docker ps | grep gsvip || docker start gsvip
-curl -s http://127.0.0.1:18080/api/health    # BFF（P0.2/P0.3/P0.4，可选）
+curl -s http://127.0.0.1:18080/api/health    # BFF（P0.2~P0.5，可选）
+curl -s "http://127.0.0.1:18080/api/profile?role=26045"   # campaign 通道（需 -campaign + 21038 隧道）
 ```
 
 - 先读 `docs/04-handover.md`（本文）→ `docs/02-repo-and-build.md` → `docs/05-decisions.md`。

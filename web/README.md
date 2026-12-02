@@ -35,8 +35,25 @@
   `__b3dErrors=[]`、`checkRendered().lit=9216/9216`。
 - 启动：`.\bin\wtbridge.exe -root .`，打开 `http://127.0.0.1:18080/`。
 
+## 已实现（P0.4，2026-12-01）
+
+- `index.html` 接入真实 6v6 战报：battle 900027 = 6 单位 / 112 帧 / 零错误；
+  `checkRendered().lit=9216/9216`。
+- 顶部新增「布阵」入口（`/lineup.html`）。
+
+## 已实现（P0.5，2026-12-02）
+
+- `lineup.html` / `lineup.js` / `lineup.css`：9×9 棋盘（左 4 列我方，右 5 列敌方），
+  点选英雄 → 点格放置/移动、点已放置格撤下、占位格互换、随机布阵。
+- 「开战」→ `POST /api/battle/start`（role + request_id + 3 格阵型）→ campaign 播种/开战
+  → BFF 取回放 → iframe 播 battle3d → 结算面板（胜负/帧数/单位/存活/奖励）。
+- 「领取奖励」→ `POST /api/claim`；重复点击/重复请求返回 `replayed=true`，不重复入账。
+- 档案（金/经验/战绩）来自 `GET /api/profile?role=`；实测 900031：胜利 / 101 帧 /
+  `__b3dErrors=[]` / lit 9216/9216；金 130→230、经验 40→70。
+- 入口：`http://127.0.0.1:18080/lineup.html`（BFF 需带 `-campaign`，见 bridge/README）。
+
 ## 下一步
 
-1. P0.4：6v6 真实战斗的 battle 流/回放与结算。
-2. P0.5：9×9 布阵板（拖放/提交阵容）。
+1. P0.6：把「布阵 → 开战 → 播放 → 领奖」固化成 `e2e/p0.ps1`，输出 PASS 行与截图。
+2. 拖放、英雄池/职业/克制提示、多套阵容存档。
 3. P2：battle3d 实时注入/镜头过渡。

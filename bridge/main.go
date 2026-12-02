@@ -8,6 +8,7 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
+	"sync"
 	"time"
 )
 
@@ -16,16 +17,24 @@ type app struct {
 	artRoot  string
 	webRoot  string
 	cacheDir string
-	skrp     string
+	node     string
 	dataPath string
-	data     *ReplayData
 	hub      *worldHub
+	campaign *campaignClient
+
+	// mu guards the currently served replay (P0.5 swaps it after each battle).
+	mu   sync.RWMutex
+	skrp string
+	data *ReplayData
+	// battleMu serializes start → fetch replay → swap (one battle at a time).
+	battleMu sync.Mutex
 }
 
 func main() {
 	root := flag.String("root", ".", "repository root")
 	addr := flag.String("addr", "127.0.0.1:18080", "HTTP listen address")
 	gate := flag.String("gate", "127.0.0.1:20031", "gate address for /api/login")
+	campaign := flag.String("campaign", "127.0.0.1:21038", "campaign debug console address (dev transport)")
 	node := flag.String("node", "node", "node executable")
 	skrp := flag.String("skrp", "", "SKRP2 file (default: battle3d testdata/go_replay_920.skrp)")
 	art := flag.String("art", "", "simple-art root (default: <root>/upstream/simple-art)")
@@ -42,14 +51,16 @@ func main() {
 		artRoot:  resolve(rootAbs, *art, "upstream/simple-art"),
 		webRoot:  resolve(rootAbs, *web, "web"),
 		cacheDir: resolve(rootAbs, *cache, "build/replay"),
+		node:     *node,
 		skrp:     resolve(rootAbs, *skrp, "upstream/simple-art/experiments/battle3d/testdata/go_replay_920.skrp"),
 	}
 	if err := a.validate(); err != nil {
 		log.Fatalf("config: %v", err)
 	}
 	a.hub = newWorldHub(*gate)
+	a.campaign = newCampaignClient(*campaign, 45*time.Second)
 
-	data, err := generateReplay(*node, a.artRoot, a.skrp, a.cacheDir)
+	data, err := generateReplay(a.node, a.artRoot, a.skrp, a.cacheDir)
 	if err != nil {
 		log.Fatalf("generate replay: %v", err)
 	}
@@ -62,6 +73,9 @@ func main() {
 	mux.HandleFunc("/api/login", a.hub.handleLogin)
 	mux.HandleFunc("/api/world/stream", a.hub.handleWorldStream)
 	mux.HandleFunc("/api/world/state", a.hub.handleWorldState)
+	mux.HandleFunc("/api/battle/start", a.handleBattleStart)
+	mux.HandleFunc("/api/claim", a.handleClaim)
+	mux.HandleFunc("/api/profile", a.handleProfile)
 	mux.HandleFunc("/", a.handleRoot)
 
 	srv := &http.Server{
@@ -70,7 +84,7 @@ func main() {
 		ReadHeaderTimeout: 5 * time.Second,
 	}
 	log.Printf("wtbridge: http://%s/ art=%s", *addr, a.artRoot)
-	log.Printf("wtbridge: gate=%s", *gate)
+	log.Printf("wtbridge: gate=%s campaign=%s", *gate, *campaign)
 	log.Printf("wtbridge: skrp=%s units=%d frames=%d kills=%d",
 		filepath.Base(a.skrp), data.Report.Stats.Units, data.Report.Stats.Frames, data.Report.Stats.Kills)
 	if err := srv.ListenAndServe(); err != nil && err != http.ErrServerClosed {
@@ -131,18 +145,20 @@ func (a *app) handleRoot(w http.ResponseWriter, r *http.Request) {
 }
 
 func (a *app) handleHealth(w http.ResponseWriter, r *http.Request) {
+	data, skrp := a.replaySnapshot()
 	writeJSON(w, map[string]any{
 		"ok":       true,
-		"skrp":     filepath.Base(a.skrp),
-		"units":    a.data.Report.Stats.Units,
-		"frames":   a.data.Report.Stats.Frames,
-		"kills":    a.data.Report.Stats.Kills,
+		"skrp":     filepath.Base(skrp),
+		"units":    data.Report.Stats.Units,
+		"frames":   data.Report.Stats.Frames,
+		"kills":    data.Report.Stats.Kills,
 		"sessions": a.hub.count(),
 	})
 }
 
 func (a *app) handleReplay(w http.ResponseWriter, r *http.Request) {
-	writeJSON(w, a.data)
+	data, _ := a.replaySnapshot()
+	writeJSON(w, data)
 }
 
 func writeJSON(w http.ResponseWriter, value any) {

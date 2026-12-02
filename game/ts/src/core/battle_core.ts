@@ -57,6 +57,216 @@ export function StartPayload(units: SpawnUnit[]): string {
     return out;
 }
 
+// ---------------- P0.5 布阵 / 结算 ----------------
+
+/** 我方 3 个单位；col 0 = 我方后排，col 8 = 敌方后排。 */
+export const LINEUP_UNITS = 3;
+export const LINEUP_COLS = 9;
+export const LINEUP_ROWS = 9;
+export const PLAYER_MAX_COL = 3;
+
+export interface LineupUnit {
+    unitId: number;
+    row: number;
+    col: number;
+}
+
+export interface BattleReward {
+    win: boolean;
+    gold: number;
+    exp: number;
+}
+
+/** 我方 1~3 号单位的世界锚点（阵型只改 gx/gy，不改行军位置）。 */
+const PLAYER_ANCHORS: number[][] = [
+    [1200, 1800],
+    [1200, 2000],
+    [1300, 2200],
+];
+/** 敌方 4~6 号单位的锚点（与 P0.4 固定 6v6 一致）。 */
+const ENEMY_ANCHORS: number[][] = [
+    [2800, 1800],
+    [2800, 2000],
+    [2700, 2200],
+];
+
+/** 敌方固定阵型：右半场一列，给 P0 一个可复现的对手。 */
+export function BuildEnemyLineup(): LineupUnit[] {
+    return [
+        { unitId: 4, row: 2, col: 6 },
+        { unitId: 5, row: 4, col: 6 },
+        { unitId: 6, row: 6, col: 6 },
+    ];
+}
+
+function isInt(v: number): boolean {
+    return typeof v === "number" && v === Math.floor(v);
+}
+
+/** 阵型校验：空串 = 合法；否则返回错误码（服务端直接回 ERR|lineup_<code>）。 */
+export function ValidateLineup(units: LineupUnit[]): string {
+    if (units.length !== LINEUP_UNITS) {
+        return "bad_count";
+    }
+    for (let i = 0; i < units.length; i++) {
+        const u = units[i];
+        if (!isInt(u.unitId) || u.unitId < 1 || u.unitId > LINEUP_UNITS) {
+            return "bad_unit";
+        }
+        if (!isInt(u.row) || !isInt(u.col)
+            || u.row < 0 || u.row >= LINEUP_ROWS || u.col < 0 || u.col >= LINEUP_COLS) {
+            return "bad_cell";
+        }
+        if (u.col > PLAYER_MAX_COL) {
+            return "enemy_half";
+        }
+        for (let k = 0; k < i; k++) {
+            if (units[k].unitId === u.unitId) {
+                return "dup_unit";
+            }
+            if (units[k].row === u.row && units[k].col === u.col) {
+                return "dup_cell";
+            }
+        }
+    }
+    return "";
+}
+
+/** 数字解析：只接受纯十进制数字串（Lua/Node 双环境同语义，拒绝负数/空串）。 */
+export function ParseIntStrict(s: string): number {
+    if (s === "") {
+        return -1;
+    }
+    let n = 0;
+    for (let i = 0; i < s.length; i++) {
+        const c = s.charCodeAt(i);
+        if (c < 48 || c > 57) {
+            return -1;
+        }
+        n = n * 10 + (c - 48);
+    }
+    return n;
+}
+
+/** 请求 id 只允许安全字符，长度 1~64（Mongo 键 + 日志友好）。 */
+export function ValidateRequestId(s: string): boolean {
+    if (s.length < 1 || s.length > 64) {
+        return false;
+    }
+    for (let i = 0; i < s.length; i++) {
+        const c = s.charCodeAt(i);
+        const digit = c >= 48 && c <= 57;
+        const upper = c >= 65 && c <= 90;
+        const lower = c >= 97 && c <= 122;
+        if (!digit && !upper && !lower && c !== 95 && c !== 45 && c !== 46) {
+            return false;
+        }
+    }
+    return true;
+}
+
+/** 解析 `1,4,1;2,2,2;3,6,2`；格式错返回 undefined。 */
+export function ParseLineup(s: string): LineupUnit[] | undefined {
+    const parts = s.split(";");
+    const out: LineupUnit[] = [];
+    for (let i = 0; i < parts.length; i++) {
+        const fields = parts[i].split(",");
+        if (fields.length !== 3) {
+            return undefined;
+        }
+        const unitId = ParseIntStrict(fields[0]);
+        const row = ParseIntStrict(fields[1]);
+        const col = ParseIntStrict(fields[2]);
+        if (unitId < 0 || row < 0 || col < 0) {
+            return undefined;
+        }
+        out.push({ unitId: unitId, row: row, col: col });
+    }
+    return out;
+}
+
+/** 规范化为按 unitId 升序的文本（幂等键/日志用）。 */
+export function FormatLineup(units: LineupUnit[]): string {
+    const copy: LineupUnit[] = [];
+    for (let i = 0; i < units.length; i++) {
+        copy.push({ unitId: units[i].unitId, row: units[i].row, col: units[i].col });
+    }
+    for (let i = 1; i < copy.length; i++) {
+        const v = copy[i];
+        let j = i - 1;
+        while (j >= 0 && copy[j].unitId > v.unitId) {
+            copy[j + 1] = copy[j];
+            j--;
+        }
+        copy[j + 1] = v;
+    }
+    let out = "";
+    for (let i = 0; i < copy.length; i++) {
+        out = i === 0
+            ? copy[i].unitId + "," + copy[i].row + "," + copy[i].col
+            : out + ";" + copy[i].unitId + "," + copy[i].row + "," + copy[i].col;
+    }
+    return out;
+}
+
+/**
+ * 9×9 阵型 → 6 单位开战计划。
+ * 世界坐标用固定锚点（军队位置），阵型只映射到 battle_orch 的 gx/gy。
+ */
+export function BuildPlanFromLineup(lineup: LineupUnit[]): SpawnUnit[] {
+    const out: SpawnUnit[] = [];
+    for (let i = 0; i < lineup.length; i++) {
+        const u = lineup[i];
+        const a = PLAYER_ANCHORS[u.unitId - 1];
+        out.push({
+            source: 8800 + u.unitId,
+            camp: 0,
+            unitId: u.unitId,
+            x: a[0],
+            y: a[1],
+            gx: 1 + u.col * 3,
+            gy: 1 + u.row * 3,
+            hp: 100,
+        });
+    }
+    const enemy = BuildEnemyLineup();
+    for (let i = 0; i < enemy.length; i++) {
+        const u = enemy[i];
+        const a = ENEMY_ANCHORS[u.unitId - 4];
+        out.push({
+            source: 8800 + u.unitId,
+            camp: 1,
+            unitId: u.unitId,
+            x: a[0],
+            y: a[1],
+            gx: 1 + u.col * 3,
+            gy: 1 + u.row * 3,
+            hp: 100,
+        });
+    }
+    for (let i = 1; i < out.length; i++) {
+        const v = out[i];
+        let j = i - 1;
+        while (j >= 0 && out[j].source > v.source) {
+            out[j + 1] = out[j];
+            j--;
+        }
+        out[j + 1] = v;
+    }
+    return out;
+}
+
+/** 结算奖励（P0.5 固定表；P3 换成 xlsgen 配置）。 */
+export function RewardFor(report: ReportSummary): BattleReward {
+    if (report.winnerCamp === 0) {
+        return { win: true, gold: 100, exp: 30 };
+    }
+    if (report.winnerCamp === 1) {
+        return { win: false, gold: 30, exp: 10 };
+    }
+    return { win: false, gold: 50, exp: 15 };
+}
+
 function num(v: any): number {
     return typeof v === "number" ? v : 0;
 }

@@ -1,7 +1,7 @@
 # simple-war-table
 
 > **WAR TABLE · 3D 远征** —— 基于 `simple-*` 技术栈的可玩 3D SLG 竖切。
-> 当前阶段：**P0.1 overlay + P0.2 world 流 + P0.3 battle3d 回放 + P0.4 真实 6v6 已跑通**（上游能力仓已钉版本）。
+> 当前阶段：**P0.1 overlay + P0.2 world 流 + P0.3 battle3d 回放 + P0.4 真实 6v6 + P0.5 布阵/结算已跑通**（上游能力仓已钉版本）。
 
 ## 这是什么
 
@@ -77,7 +77,7 @@ git submodule update --init --recursive
 3. 环境：Docker `gsvip`、Node 18+、Go 1.22+、tslua 工具链（见 handover）。
 4. 第一个里程碑：**P0 3D 战役**（布阵 + 真实 6v6 战斗 + battle3d + 奖励）。
 
-## 快速验证（P0.1 ~ P0.4）
+## 快速验证（P0.1 ~ P0.5）
 
 P0.1（overlay + campaign_srv）：
 
@@ -98,6 +98,11 @@ cd ..
 
 # P0.4：播真实 6v6 战斗录像（先按 docs/04 §5 用 CAMPAIGN_6V6 打一场）
 .\bin\wtbridge.exe -root . -gate 127.0.0.1:20031 -skrp build/replay/900027.skrp
+
+# P0.5：布阵 → 开战 → 播放 → 领奖（先建 21038 隧道，见 docs/04 §5）
+ssh -N -L 21038:127.0.0.1:21038 -p 1000 -i D:/ssh_key/id_rsa root@127.0.0.1
+.\bin\wtbridge.exe -root . -gate 127.0.0.1:20031 -campaign 127.0.0.1:21038
+# 布阵页: http://127.0.0.1:18080/lineup.html
 ```
 
 - `build.ps1`：overlay 全量编译（上游 `src/{framework,pb,service,share}` + `game`）。
@@ -107,6 +112,8 @@ cd ..
 - P0.3 成功标志：battle3d HUD `READY / units 20 / frames 295 / errors 0`。
 - P0.4 成功标志：`CAMPAIGN_REPORT` 返回 `units 6 / camps [0,1] / ok true`；battle3d 播
   `900027` 为 `units 6 / frames 112 / errors 0`，`checkRendered().lit=9216/9216`。
+- P0.5 成功标志：`/lineup.html` 开战返回 `ok=true`、`report.units=6`；iframe `frames>0`、
+  `errors=[]`；claim 后档案金/经验增加，重复 claim 返回 `replayed=true` 且数值不变。
 
 ## 纪律
 

@@ -114,3 +114,23 @@
   追加 API；动态文件零上游改动，也与 P2 实时注入解耦。
 - **替代**：上游加 `loadBattle/appendFrames` API（留 P2）；复制 battle3d 源码（D5 禁止）。
 - **状态**：accepted（用户确认 2026-12-01）；P0.3 已实现（`bridge/` + `web/`）。
+
+## D16 · P0.5 BFF→campaign 走调试控制台（dev-only）
+
+- **决策**：P0.5 先让 BFF 经 skynet 调试控制台（`dbgcmd <addr> CAMPAIGN_*`）调用
+  campaign_srv；服务地址每次 `list` 解析；`.skrp` 以 6 KB base64 分块走同一通道取回。
+- **理由**：BFF 是宿主机 Go 进程、campaign 是容器内 Lua 服务，二者没有现成 RPC/HTTP 通道；
+  调试控制台已在用（`shell/debug_cmd.sh`），零新依赖即可打通「布阵→开战→回放→发奖」。
+- **代价**：文本协议、无鉴权、需 21038 SSH 隧道；只用于 dev。
+- **替代**：campaign 自建 HTTP/JSON 监听（自写解析，风险高）；BFF 进容器（要同步 59 MB
+  美术资产 + 容器无 Node）；Mongo 当请求总线（延迟/竞争）。
+- **状态**：accepted（2026-12-02，dev）；P1 换正式服务 API 后删除。
+
+## D17 · 阵型只改 gx/gy，不动世界坐标
+
+- **决策**：9×9 阵型映射到 battle_orch 的 `gx/gy`；6 个 source 的世界 `x/y` 保持固定锚点。
+- **理由**：`BattleOrchSpawn` 用 `bos-<world>-<source>` 作 worldsim request_id，同一 source
+  换坐标会触发 `request_conflict`；而 battle 的 `BuildTeams` 只消费 `gx/gy`，世界坐标与战斗
+  阵型本就是两件事。
+- **替代**：每场分配新 source（世界单位无限增长、旧单位残留）；worldsim 加 despawn（上游改）。
+- **状态**：accepted（2026-12-02）；P0.5 已实现并被 5 场实跑验证。

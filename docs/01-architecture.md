@@ -68,13 +68,18 @@ battle_orch → gateway `StreamAddBattle`（世界流出现战场锚点）
 BFF → 尾随 `.skrp` / 或 gateway `battle:<id>` → 浏览器 → battle3d
 ```
 
-### 3.4 结算
+### 3.4 布阵 / 结算（P0.5 已实现）
 
 ```text
-battle_reports（battle_id 唯一）→ campaign_srv 发奖
-campaign_srv → 自己的 profile/章节集合 + 存档
-浏览器 → BFF（POST /battle/claim，request_id 幂等）→ 结算面板
+浏览器布阵（9×9，我方左 4 列）→ BFF POST /api/battle/start
+→ campaign_srv CAMPAIGN_FIGHT：校验 → BattleOrchSpawn ×6（世界锚点固定，gx/gy 来自阵型）
+→ BattleOrchStart → 轮询 battle_reports → 返回奖励预览（不落账）
+→ BFF CAMPAIGN_REPLAY 分块取 .skrp → server_replay_data.js 热切换 → battle3d
+→ 浏览器 POST /api/claim → CAMPAIGN_CLAIM（claims[battleId] 幂等）→ campaign_profiles
 ```
+
+> P0 dev 通道：BFF 经 skynet 调试控制台（21038）发 `CAMPAIGN_*`；P1 换正式服务 API。
+> 阵型只影响 battle 的 gx/gy，世界坐标保持军队锚点，避免 worldsim spawn 幂等冲突。
 
 ## 4. 现有资产（可直接用）
 
@@ -96,8 +101,8 @@ campaign_srv → 自己的 profile/章节集合 + 存档
 | # | 缺口 | 影响 | 归属 |
 |---|---|---|---|
 | 1 | 3D 战争桌场景/美术 | 战略层表现 | 本仓 `web/`（复用 Cinema 管线/英雄资产） |
-| 2 | 布阵交互 | 玩家决策 | 本仓 `web/`（arena3d 视觉基座） |
-| 3 | campaign_srv | 游戏规则/成长 | 本仓 `game/` |
+| 2 | 布阵交互 | 玩家决策 | 已完成 P0.5（`web/lineup.html` 点选/互换/随机）；拖放/英雄池后置 |
+| 3 | campaign_srv | 游戏规则/成长 | P0.5 已有布阵/开战/档案/发奖；章节/成长待做 |
 | 4 | 实时 3D 战斗 | 最大亮点 | 上游 `simple-battle-go`（Flush）+ 本仓 BFF + 上游 `simple-art`（注入 API） |
 | 5 | ~~battle_orch 多单位~~ | 6v6 已通（P0.4）；20v20/101 单位待验 | 已完成（`simple-server dda65dd`） |
 | 6 | BFF / 公共 streamclient | Web 接入 | 上游 `simple-client`（公开包）+ 本仓 `bridge/` |

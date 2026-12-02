@@ -106,6 +106,11 @@ powershell -NoProfile -File deploy\dev.ps1 -Action all
 `/art/**` → `simple-art`；battle3d 的 `replay_data.js` 返回空数组、`server_replay_data.js`
 由启动时转码的 `.skrp` 提供（D15）。开发端口 18080（8080 被 IDE 占用）。
 
+**P0.5 已实现（布阵/结算）**：`POST /api/battle/start`（role + request_id + 3 格阵型）→
+campaign `CAMPAIGN_FIGHT`（播种/开战/等战报）→ 分块取回 `.skrp` → 转码热切换；
+`POST /api/claim`（按 battle 幂等）；`GET /api/profile`。campaign 通道是 dev 期调试控制台
+（`-campaign` + 21038 隧道），P1 换成正式服务 API。
+
 - **登录/会话**：`POST /api/login` → gate `Login` → roleId + stream token。
 - **世界流**：`GET /api/world/stream`（WS）→ gateway `world` 流（AOI/续传/通知）。
 - **游戏指令**：`POST /api/march`、`POST /api/battle/enter`、`GET /api/profile`、
@@ -121,8 +126,8 @@ powershell -NoProfile -File deploy\dev.ps1 -Action all
 - **战争桌**：P0.2 最小版 `world.html`（gate 登录 + WS world 流 + 4000×4000 画布）；
   P1 再升级为完整 Three.js 沙盘；复用 `battle3d` 的 Cinema 背景/地面/后处理与
   `heroes3d` 英雄资产；城市/据点/军团用程序化低模 + 旗帜；相机环绕/缩放/点击。
-- **布阵**：9×9 板（`arena3d` 视觉基座）；从英雄池拖放；职业/技能/克制提示；
-  提交到 campaign_srv 校验。
+- **布阵**：P0.5 `lineup.html`（9×9 点选/互换/随机 + 3 英雄 + 结算/领奖）；拖放、
+  英雄池、职业/克制后置；视觉基座可换 `arena3d`。
 - **战斗**：`battle3d` 以同源 iframe 嵌入，父页读 `window.__b3d` 做 HUD/验收；
   P0.3 用 BFF 动态数据文件（D15），实时注入 API 留 P2。
 - **资源**：从 `upstream/simple-art` 静态服务，不复制源码；需要改渲染器就上游改。
