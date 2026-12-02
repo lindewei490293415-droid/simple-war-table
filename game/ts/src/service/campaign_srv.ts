@@ -48,6 +48,8 @@ class CampaignApp extends ServiceApp {
     private worldDB = "";
     private worldID = 2105;
     private replayDir = "/app/simple-server/log/replay";
+    /** How long CAMPAIGN_FIGHT blocks for battle_reports (slow battles can exceed 20s). */
+    private resultWait = 60;
     private lastBattleID = 0;
 
     OnInit(): void {
@@ -65,8 +67,10 @@ class CampaignApp extends ServiceApp {
         if (dir !== undefined && dir !== "") {
             this.replayDir = dir;
         }
+        this.resultWait = EnvNumOf("campaign_result_wait", 60);
         log.i("init world=" + this.worldID + " db=" + this.worldDB
-            + " mongo=" + (this.connID > 0 ? 1 : 0) + " replay=" + this.replayDir);
+            + " mongo=" + (this.connID > 0 ? 1 : 0) + " replay=" + this.replayDir
+            + " wait=" + this.resultWait + "s");
     }
 
     OnStart(): void {
@@ -204,7 +208,7 @@ class CampaignApp extends ServiceApp {
         log.i("fight started battle=" + bid + " role=" + role + " req=" + requestID
             + " lineup=" + parts[2] + " units=" + plan.length);
 
-        const doc = this.WaitReport(bid, 20);
+        const doc = this.WaitReport(bid, this.resultWait);
         if (doc === undefined) {
             return "ERR|report_timeout:" + bid;
         }

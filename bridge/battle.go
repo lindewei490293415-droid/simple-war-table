@@ -108,13 +108,13 @@ func (a *app) handleBattleStart(w http.ResponseWriter, r *http.Request) {
 	a.battleMu.Lock()
 	defer a.battleMu.Unlock()
 
-	out, err := a.campaign.Call(cmd, 45*time.Second)
+	out, err := a.campaign.Call(cmd, 90*time.Second)
 	if err != nil {
 		writeJSONError(w, http.StatusBadGateway, "campaign", err.Error())
 		return
 	}
 	if strings.HasPrefix(out, "ERR|") {
-		writeJSONError(w, http.StatusConflict, "campaign", strings.TrimPrefix(out, "ERR|"))
+		writeCampaignFailure(w, strings.TrimPrefix(out, "ERR|"))
 		return
 	}
 	var resp battleStartResponse
@@ -200,7 +200,7 @@ func (a *app) handleProfile(w http.ResponseWriter, r *http.Request) {
 // writeCampaignJSON spreads campaign's `ERR|code` responses into HTTP errors.
 func writeCampaignJSON(w http.ResponseWriter, out string) {
 	if strings.HasPrefix(out, "ERR|") {
-		writeJSONError(w, http.StatusConflict, "campaign", strings.TrimPrefix(out, "ERR|"))
+		writeCampaignFailure(w, strings.TrimPrefix(out, "ERR|"))
 		return
 	}
 	w.Header().Set("Content-Type", "application/json; charset=utf-8")
@@ -210,11 +210,31 @@ func writeCampaignJSON(w http.ResponseWriter, out string) {
 	}
 }
 
+// pendingError matches "report_timeout:<bid>" / "duplicate_request_pending:<bid>".
+var pendingError = regexp.MustCompile(`^(report_timeout|duplicate_request_pending):(\d+)$`)
+
+// writeCampaignFailure turns campaign error codes into structured JSON. Pending
+// battles return 504 + battle_id so the client can retry the same request_id.
+func writeCampaignFailure(w http.ResponseWriter, code string) {
+	status := http.StatusConflict
+	body := map[string]any{
+		"ok":    false,
+		"code":  "campaign",
+		"error": code,
+	}
+	if m := pendingError.FindStringSubmatch(code); m != nil {
+		id, _ := strconv.Atoi(m[2])
+		status = http.StatusGatewayTimeout
+		body["code"] = "pending"
+		body["battle_id"] = id
+	} else if strings.Contains(code, "pair_busy") || strings.Contains(code, "world_unit_busy") {
+		body["code"] = "busy"
+	}
+	writeJSONStatus(w, status, body)
+}
+
 func writeJSONError(w http.ResponseWriter, status int, code, message string) {
-	w.Header().Set("Content-Type", "application/json; charset=utf-8")
-	w.Header().Set("Cache-Control", "no-store")
-	w.WriteHeader(status)
-	_ = json.NewEncoder(w).Encode(map[string]any{
+	writeJSONStatus(w, status, map[string]any{
 		"ok":    false,
 		"code":  code,
 		"error": message,

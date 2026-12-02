@@ -173,10 +173,57 @@ function setBusy(busy) {
   startBtn.textContent = busy ? "开战中…" : "开 战";
 }
 
+const PENDING_KEY = "wt.pending";
+const PENDING_TTL_MS = 15 * 60 * 1000;
+const BATTLE_DEADLINE_MS = 120 * 1000;
+
+function sleep(ms) {
+  return new Promise((resolve) => setTimeout(resolve, ms));
+}
+
+function savePending(requestId, body) {
+  try {
+    localStorage.setItem(PENDING_KEY, JSON.stringify({ requestId, body, at: Date.now() }));
+  } catch {
+    /* private mode */
+  }
+}
+
+function loadPending() {
+  try {
+    const raw = localStorage.getItem(PENDING_KEY);
+    if (!raw) return null;
+    const value = JSON.parse(raw);
+    if (!value || !value.requestId || !value.body) return null;
+    if (Date.now() - Number(value.at || 0) > PENDING_TTL_MS) return null;
+    return value;
+  } catch {
+    return null;
+  }
+}
+
+function clearPending() {
+  try {
+    localStorage.removeItem(PENDING_KEY);
+  } catch {
+    /* ignore */
+  }
+}
+
+function applyLineup(lineup) {
+  if (!Array.isArray(lineup) || lineup.length !== 3) return;
+  const next = {};
+  for (const cell of lineup) {
+    next[cell.unit_id] = { row: cell.row, col: cell.col };
+  }
+  if (next[1] && next[2] && next[3]) {
+    placed = next;
+    render();
+  }
+}
+
 async function startBattle() {
   if (!allPlaced()) return;
-  setBusy(true);
-  msg("开战中：播种 → battle_orch → battle-service（约 10 秒）…");
   const requestId = `web-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 8)}`;
   const body = {
     role: ROLE,
@@ -187,20 +234,58 @@ async function startBattle() {
       col: placed[id].col,
     })),
   };
-  try {
-    const res = await fetch("/api/battle/start", {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify(body),
-    });
-    const data = await res.json();
-    if (!res.ok || !data.ok) throw new Error(data.error || `HTTP ${res.status}`);
-    showResult(data);
-  } catch (err) {
-    msg(`开战失败：${err.message}`, true);
-  } finally {
-    setBusy(false);
+  await runBattle(requestId, body, false);
+}
+
+async function runBattle(requestId, body, resumed) {
+  setBusy(true);
+  savePending(requestId, body);
+  msg(resumed
+    ? "正在取回上一场战斗的结果…"
+    : "开战中：播种 → battle_orch → battle-service（约 10~30 秒）…");
+  const startedAt = Date.now();
+  const deadline = startedAt + BATTLE_DEADLINE_MS;
+
+  while (Date.now() < deadline) {
+    let fatal = null;
+    try {
+      const res = await fetch("/api/battle/start", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify(body),
+      });
+      const data = await res.json();
+      if (res.ok && data.ok) {
+        clearPending();
+        showResult(data);
+        setBusy(false);
+        return;
+      }
+      const text = data.error || `HTTP ${res.status}`;
+      const retryable = res.status === 504 || data.code === "pending" || data.code === "busy";
+      if (!retryable) {
+        fatal = text;
+      } else {
+        const battle = data.battle_id ? `battle ${data.battle_id} · ` : "";
+        const waited = Math.round((Date.now() - startedAt) / 1000);
+        msg(`${battle}结算中… 已等待 ${waited}s`);
+      }
+    } catch (err) {
+      // 网络抖动/网关重启：同一个 request_id 重试是幂等的。
+      const waited = Math.round((Date.now() - startedAt) / 1000);
+      msg(`连接中断，重试中… 已等待 ${waited}s`);
+    }
+    if (fatal !== null) {
+      clearPending();
+      setBusy(false);
+      msg(`开战失败：${fatal}`, true);
+      return;
+    }
+    await sleep(4000);
   }
+
+  setBusy(false);
+  msg("战斗仍未返回结果；刷新页面会用同一 request_id 继续取回。", true);
 }
 
 function showResult(data) {
@@ -306,3 +391,8 @@ document.getElementById("reloadProfile").addEventListener("click", loadProfile);
 
 render();
 loadProfile();
+const pending = loadPending();
+if (pending) {
+  applyLineup(pending.body.lineup);
+  runBattle(pending.requestId, pending.body, true);
+}

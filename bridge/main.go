@@ -1,7 +1,6 @@
 package main
 
 import (
-	"encoding/json"
 	"flag"
 	"log"
 	"net/http"
@@ -58,7 +57,7 @@ func main() {
 		log.Fatalf("config: %v", err)
 	}
 	a.hub = newWorldHub(*gate)
-	a.campaign = newCampaignClient(*campaign, 45*time.Second)
+	a.campaign = newCampaignClient(*campaign, 90*time.Second)
 
 	data, err := generateReplay(a.node, a.artRoot, a.skrp, a.cacheDir)
 	if err != nil {
@@ -162,11 +161,7 @@ func (a *app) handleReplay(w http.ResponseWriter, r *http.Request) {
 }
 
 func writeJSON(w http.ResponseWriter, value any) {
-	w.Header().Set("Content-Type", "application/json; charset=utf-8")
-	w.Header().Set("Cache-Control", "no-store")
-	if err := json.NewEncoder(w).Encode(value); err != nil {
-		http.Error(w, err.Error(), http.StatusInternalServerError)
-	}
+	writeJSONStatus(w, http.StatusOK, value)
 }
 
 func logRequests(next http.Handler) http.Handler {

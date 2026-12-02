@@ -73,7 +73,7 @@ cd ../..
 | 已实现 | GET | `/api/world/stream` | WS：world hello/关键帧/增量/notice |
 | 已实现 | GET | `/api/world/state` | world 流统计 |
 | 已实现 | GET | `/api/health`、`/api/replay` | 健康 / SKRP 回放统计（P0.3/P0.4/P0.5） |
-| 已实现 | POST | `/api/battle/start` | 布阵开战：`{role, request_id, lineup[3]}` → 战报 + 回放 |
+| 已实现 | POST | `/api/battle/start` | 布阵开战：`{role, request_id, lineup[3]}` → 战报 + 回放；慢战斗 504 `pending` + `battle_id`（同 `request_id` 重试） |
 | 已实现 | POST | `/api/claim` | 领奖：`{role, battle_id}`；同一 battle 只入账一次 |
 | 已实现 | GET | `/api/profile` | 档案：`?role=` → 金/经验/战绩 |
 | 已实现 | GET | `/` `/art/**` | 静态 Web / simple-art 资产 |
@@ -115,6 +115,9 @@ BFF 本身不需要新接口：campaign_srv 打出真实 6v6 后，`.skrp` 用 `
   是幂等键，重复请求返回 `replayed=true`、金币/经验不重复加。
 - 实测：battle 900031 胜利 / 101 帧 / 6 单位；lineup 页金 130→230、经验 40→70；
   重复 claim 后仍 230/70；分块取回的 `.skrp` md5 与容器文件一致。
+- 慢战斗：campaign 同步等 60s（`campaign_result_wait`），超时/待定返回 504
+  `{code:"pending",battle_id}`；`pair_busy`/`world_unit_busy` 返回 409 `{code:"busy"}`，
+  客户端用同一 `request_id` 重试即可（campaign 按 request_id 幂等）。
 
 **campaign 通道（dev-only）**：BFF 经 skynet 调试控制台（`-campaign`，默认
 `127.0.0.1:21038`）发 `dbgcmd :<addr> CAMPAIGN_*`，服务地址每次 `list` 解析；

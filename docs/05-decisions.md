@@ -134,3 +134,14 @@
   阵型本就是两件事。
 - **替代**：每场分配新 source（世界单位无限增长、旧单位残留）；worldsim 加 despawn（上游改）。
 - **状态**：accepted（2026-12-02）；P0.5 已实现并被 5 场实跑验证。
+
+## D18 · 开战结果同步等待 + 同 request_id 轮询
+
+- **决策**：`POST /api/battle/start` 同步等战报，campaign 最长 `campaign_result_wait=60s`；
+  超时/待定返回 504 `{code:"pending",battle_id}`，客户端用**同一 request_id** 重试
+  （campaign 按 request_id 幂等，已结算则直接返回原战报）。
+- **理由**：6v6 帧数波动大（实测 80~216 帧，216 帧约 22s），原 20s 上限会误报失败；
+  同 request_id 重试不需要新接口、不会重复开战/发奖，且刷新页面也能续取。
+- **替代**：异步任务 + `GET /api/battle/result`（更正规，P1 可演进）；把等待改成无限
+  （HTTP 连接不可控）。
+- **状态**：accepted（2026-12-02）；P0.5 修复已实现（900038 误报、900041 同阵型 20.3s 成功）。

@@ -48,6 +48,8 @@
 - 「开战」→ `POST /api/battle/start`（role + request_id + 3 格阵型）→ campaign 播种/开战
   → BFF 取回放 → iframe 播 battle3d → 结算面板（胜负/帧数/单位/存活/奖励）。
 - 「领取奖励」→ `POST /api/claim`；重复点击/重复请求返回 `replayed=true`，不重复入账。
+- 开战重试：慢战斗或网关抖动时，同一 `request_id` 每 4s 重试（≤120s），
+  `localStorage["wt.pending"]` 保存请求，刷新后自动续取；504 `pending` 时显示 battle id。
 - 档案（金/经验/战绩）来自 `GET /api/profile?role=`；实测 900031：胜利 / 101 帧 /
   `__b3dErrors=[]` / lit 9216/9216；金 130→230、经验 40→70。
 - 入口：`http://127.0.0.1:18080/lineup.html`（BFF 需带 `-campaign`，见 bridge/README）。

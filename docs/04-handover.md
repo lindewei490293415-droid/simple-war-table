@@ -44,6 +44,10 @@
    - `web/lineup.html`：9×9 棋盘（左 4 列）+ 3 英雄 + 随机 + 开战 + 结算 + 领奖；
    - 实测 900031：胜利 / 101 帧 / 6 单位；lineup 页金 130→230、经验 40→70；
      重复 claim `replayed=true` 且数值不变；分块 `.skrp` md5 与容器一致。
+   - 慢战斗修复（2026-12-02）：216 帧那场耗时 ~22s，原 20s 上限误报 `report_timeout`；
+     campaign 等待改 `campaign_result_wait=60`，BFF 对 pending/timeout 返回 504 + `battle_id`，
+     lineup 页用同一 `request_id` 每 4s 重试（最长 120s），并把请求存 localStorage，
+     刷新后自动续取。实测同阵型 20.3s 成功；刷新中途页面能取回 900042。
 9. P0.6 一键 e2e 跑通（2026-12-02）：
    - `e2e/p0.ps1`：容器/campaign/21038 隧道/BFF 自动补齐 → 开战 → 断言战报/回放/档案 →
      重复 claim 与重复 request_id 幂等 → headless battle3d → PASS 行 + 截图；
@@ -170,6 +174,9 @@ curl -s "http://127.0.0.1:18080/api/profile?role=26045"
   `skrp` 为 `<battle_id>.skrp`；`claimed=false`。
 - 幂等：同一 `request_id` 再调 → `replayed=true`、不新开战；同一 `battle_id` 再 claim →
   `replayed=true`、`gold/exp` 不变（900031 实测 230/70 两次一致）。
+- 慢战斗：campaign 同步等 `campaign_result_wait=60` 秒；超时返回 `ERR|report_timeout:<bid>`，
+  BFF 映射成 504 `{code:"pending",battle_id}`；UI 用同一 `request_id` 每 4s 重试（≤120s），
+  `localStorage["wt.pending"]` 让刷新后继续取回。
 - 服务端命令（容器内）：`CAMPAIGN_FIGHT <role>|<rid>|<u,r,c;...>`、
   `CAMPAIGN_CLAIM <role>|<bid>`、`CAMPAIGN_PROFILE <role>`、`CAMPAIGN_RESET <role>`（清档案）、
   `CAMPAIGN_REPLAY <bid>|<chunk>`（6 KB base64 分块）。
@@ -202,6 +209,7 @@ powershell -NoProfile -File e2e\p0.ps1 -KeepServices     # 保留脚本起 BFF/�
 | Go internal | 公共包已就绪（`cc36dfb`），BFF 已接入 gate/world 流 | 后续 battle/profile 复用（D4/D14） |
 | battle_orch 多单位 | 已扩 N 单位（`dda65dd`）并在 6v6 实跑验证；`rec.units` 按 camp/source 排序 | 20v20/101 单位未验；改多单位先查上游排序契约 |
 | battle-service 二进制 | 容器旧二进制没有 `-replay-dir`，会静默不落 `.skrp` | 用 `simple-battle-go` 重编 `GOOS=linux` 并替换（本批已做，备份 `battle-service.pre_p04`） |
+| 慢战斗 | 6v6 战报可能 >20s（216 帧实测 ~22s），同步等待时 BFF 串行处理开战 | `campaign_result_wait=60` + 同 `request_id` 重试/刷新续取；P1 改异步通知 |
 | dev 凭据入库 | `deploy/config/campaign.ini` 含私服 Mongo 账号（dev 集群） | 公开仓库/正式环境前改为独立库或凭据注入，不复用生产账号 |
 | battle3d 只离线 | P0.3 已用 BFF 动态数据文件绕过；无实时/追加 API | 实时注入留 P2（D10/D15） |
 | BFF↔campaign 通道 | P0 走 skynet 调试控制台（文本、无鉴权、需 21038 隧道） | 仅 dev；P1 换正式服务 API，公网不要暴露 21038 |
