@@ -46,7 +46,7 @@
 | `game` core 单测 | `node --test`；纯逻辑零依赖 |
 | overlay 编译 | 共同根 + tslua 全量编译；真实 framework 首次编译是 M0 验收 |
 | 游戏服务启动 | 与 gate/battle_orch/worldsim 通信 |
-| e2e | 6v6 真实战斗 → SKRP2 → battle3d 全帧播放 → 奖励 |
+| e2e | 布阵 → 6v6 → SKRP2 → battle3d 全帧播放 → 领奖；`e2e\p0.ps1` 一键复跑 |
 | 浏览器验收 | 零控制台错误、canvas 非空、效果/事件真的发生 |
 
 ## 五、提交纪律

@@ -1,6 +1,6 @@
 # e2e — 全回路验收
 
-## P0 验收（目标）
+## P0 验收（已完成 2026-12-02）
 
 ```text
 起全栈 → 登录 → 选阵容（3v3）→ 开战
@@ -45,15 +45,36 @@
 - 幂等：同一 `request_id` 重放开战返回原 battle（900028/900032 均验证 `replayed=true`）；
 - 回放取回：`CAMPAIGN_REPLAY` 6 KB 分块重组后 md5 与容器 `.skrp` 一致。
 
+## 已跑通（P0.6，2026-12-02）
+
+```powershell
+powershell -NoProfile -File e2e\p0.ps1                # 全量（含 headless battle3d）
+powershell -NoProfile -File e2e\p0.ps1 -SkipBrowser    # 只跑 API 链路
+powershell -NoProfile -File e2e\p0.ps1 -Rebuild        # 先 build+sync+重启 campaign
+```
+
+- 脚本自动处理：容器 `gsvip` → campaign（未跑则 `deploy/dev.ps1` 起）→ 21038 隧道 →
+  BFF（未跑则自起，退出时停掉自己起的进程；`-KeepServices` 保留）。
+- 断言：开战 `units=6` / `camps=[0,1]` / `frames>0`；回放转码 `units=6`、
+  `badRecords=0`、`<bid>.skrp` 落盘；`/api/health` 已切到新战报；首领金币/经验/场次
+  精确增加；重复 claim `replayed=true` 且数值不变；同一 `request_id` 重放开战
+  `replayed=true`、battleId 不变。
+- 浏览器：`e2e/battle3d_check.mjs` 启 headless Edge（swiftshader），断言
+  `__b3dReady`、`__b3dErrors=[]`、scenario/units/frames 匹配、`checkRendered().lit>0`、
+  末帧可渲染、无 4xx（favicon 除外），并截 60% 帧到 `build/e2e/<bid>.png`。
+- 输出：`[WT-E2E] PASS battle=... frames=... units=6 gold=... exp=... screenshot=...`
+  与 `build/e2e/last.json`；无浏览器时打印 `[WT-E2E] SKIP browser` 不判红。
+- 实测：900036（负/103 帧）、900037（胜/113 帧，脚本冷启动 BFF 后跑通），
+  `lit=9216/9216`、末帧可渲染、重复领奖不入账。
+
 ## 手段
 
 - 复用上游：`simple-battle-go/scripts/e2e-replay.ps1`（录制+转码+页面检查）、
-  `simple-art/tools/check_battle3d.mjs`（53 场逐帧验收）。
+  `simple-art/tools/check_battle3d.mjs`（53 场逐帧验收）；本仓 `battle3d_check.mjs`
+  是面向 BFF 回放页的精简版（Node ≥22 全局 WebSocket，无第三方依赖）。
 - 本仓新增：全栈编排、游戏 API 断言、battle3d 嵌入页验收。
-- 浏览器检查用 Edge/Chrome CDP，零第三方依赖；缺浏览器时 SKIP 不判红。
 
 ## 下一步
 
-1. P0.3 静态回放已用本仓 `bridge/` 跑通；把浏览器断言固化成脚本（P0.6）。
-2. 本仓 `p0.ps1` 在此基础上加 campaign_srv/BFF/奖励断言；
-3. 输出统一 PASS 行与截图路径。
+1. P1：战争桌 + `POST /api/march` + 世界流战斗锚点。
+2. e2e 增加「服务重启后档案恢复」与浏览器 console 全量收集。

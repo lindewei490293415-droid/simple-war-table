@@ -13,7 +13,10 @@
 | P0.3 battle3d 静态回放（已完成 2026-12-01） | BFF 把 `.skrp` 动态转成 `server_replay_data.js`（D15）；`web/` iframe + `__b3d` | `go_replay_920` 20 单位/295 帧；`__b3dReady=true`、`errors=[]`、`lit=9216/9216` |
 | P0.4 真实 6v6（已完成 2026-12-01） | 上游 `battle_orch` 扩 N 单位；`campaign_srv` 播种 3+3 → 开战 → 读 `battle_reports`；产出 `.skrp` | `battle_reports` 6 单位/2 阵营/4 击杀；battle3d 播这场（units 6 / frames 112 / errors 0） |
 | P0.5 布阵 + 奖励（已完成 2026-12-02） | 9×9 布阵页；`POST /api/battle/start` → campaign 播种/开战/等战报；`POST /api/claim` 幂等发奖；回放热切换 | 点选布阵 → 开战 → battle3d 播新战报 → 领奖；重复 claim 不入账（900031：胜/101 帧，金 130→230） |
-| P0.6 e2e（下一步） | 一键脚本：起服务 → 布阵开战 → 转 battle3d → 浏览器验收 | `e2e/p0.ps1`（待实现）PASS，输出帧数/奖励/截图 |
+| P0.6 e2e（已完成 2026-12-02） | 一键脚本：起服务 → 布阵开战 → 转 battle3d → 浏览器验收 | `e2e/p0.ps1` PASS：900037 胜/113 帧，`lit=9216/9216`，重复 claim 不入账，截图落 `build/e2e/` |
+
+> **P0 已完成（2026-12-02）**：布阵 → 真实 6v6 → battle3d 全帧播放 → 结算发奖（幂等），
+> `e2e/p0.ps1` 一键复跑；下一阶段是 P1 战争桌。
 
 ### P0 的关键上游改动
 

@@ -1,8 +1,8 @@
 # 04 · 交接（2026-12-02）
 
 > 新会话请先读完本文，再读 [02-repo-and-build.md](02-repo-and-build.md) 与
-> [05-decisions.md](05-decisions.md)。本仓已有 **P0.1 运行代码**、**P0.2 BFF world 流**、
-> **P0.3 battle3d 回放壳**、**P0.4 真实 6v6**、**P0.5 布阵+结算**（`bridge/` + `web/` + `game/`），其余能力仍在 `upstream/`。
+> [05-decisions.md](05-decisions.md)。本仓已有 **P0.1~P0.6 完整回路**（overlay、world 流、
+> battle3d 回放、真实 6v6、布阵/结算、一键 e2e），其余能力仍在 `upstream/`。
 
 ## 1. 本轮做了什么
 
@@ -44,16 +44,23 @@
    - `web/lineup.html`：9×9 棋盘（左 4 列）+ 3 英雄 + 随机 + 开战 + 结算 + 领奖；
    - 实测 900031：胜利 / 101 帧 / 6 单位；lineup 页金 130→230、经验 40→70；
      重复 claim `replayed=true` 且数值不变；分块 `.skrp` md5 与容器一致。
+9. P0.6 一键 e2e 跑通（2026-12-02）：
+   - `e2e/p0.ps1`：容器/campaign/21038 隧道/BFF 自动补齐 → 开战 → 断言战报/回放/档案 →
+     重复 claim 与重复 request_id 幂等 → headless battle3d → PASS 行 + 截图；
+   - `e2e/battle3d_check.mjs`：零依赖 CDP（Node ≥22），断言 `__b3dReady`/`__b3dErrors`/
+     scenario/units/frames/`checkRendered`/末帧可渲染/资源 4xx；
+   - 实测 900036（负/103 帧）与 900037（胜/113 帧，脚本冷启动 BFF）均 PASS，
+     截图 `build/e2e/9000xx.png`，汇总 `build/e2e/last.json`。
 
 ## 2. 当前状态
 
 | 项 | 状态 |
 |---|---|
-| 运行代码 | **P0.1 `campaign_srv` + P0.2 world 流 + P0.3 battle3d 壳 + P0.4 真实 6v6 + P0.5 布阵/结算** |
+| 运行代码 | **P0.1~P0.6 完整回路**（campaign/布阵/结算/e2e + world 流 + battle3d） |
 | 设计/交接文档 | 完成（本目录） |
 | 上游 submodule | 已钉（见 `versions.json` / `git submodule status`） |
 | overlay 构建脚本 | 已实现 `build.ps1`（全量 211 Lua；tslua `7.1.0+da9ae99`） |
-| BFF / Web | P0.2 登录/world 流 + P0.3 回放 + P0.4 6v6 + P0.5 布阵/发奖均已实现；章节/成长未开始 |
+| BFF / Web | 登录/world、回放、6v6、布阵/发奖、e2e 均已实现；章节/成长未开始 |
 
 ## 3. 上游 pin（2026-12-01）
 
@@ -85,7 +92,11 @@
    - 9×9 棋盘（左 4 列）3 英雄；`POST /api/battle/start` → campaign 播种/开战/等战报；
    - `POST /api/claim` 幂等（`campaign_profiles.claims[battleId]`）；回放分块取回并热切换；
    - 命令/接口见 §5「P0.5 布阵联调」。
-6. **P0.6 e2e**（下一步）：一键起服务 → 布阵开战 → battle3d → 浏览器验收 → 截图/指标。
+6. **P0.6 e2e**：已完成（2026-12-02）：
+   - `powershell -NoProfile -File e2e\p0.ps1` 一键跑「布阵 → 开战 → 播放 → 领奖」；
+   - 自动起 campaign/隧道/BFF，输出 `[WT-E2E] PASS ...` 与 `build/e2e/<bid>.png`；
+   - 无浏览器时 `-SkipBrowser` 或自动 SKIP（不判红）。
+7. **P1 战争桌**（下一步）：3D 沙盘 + worldsim 行军 + 遭遇触发战斗 + 回桌。
 
 ## 5. 环境
 
@@ -165,6 +176,24 @@ curl -s "http://127.0.0.1:18080/api/profile?role=26045"
 - campaign 重启后 BFF 无需重启：每次调用先 `list` 解析 `campaign_srv` 地址。
 - BFF 转码用 `build/replay/next-<bid>/` 再原子换入；Windows 偶发目录占用只影响清理，不影响播放。
 
+P0.6 一键 e2e（推荐先跑这个，失败再看上面的分步命令）：
+
+```powershell
+powershell -NoProfile -File e2e\p0.ps1                  # 全量（含 headless battle3d）
+powershell -NoProfile -File e2e\p0.ps1 -SkipBrowser      # 只跑 API/结算链路
+powershell -NoProfile -File e2e\p0.ps1 -Rebuild          # 先 build+sync+重启 campaign
+powershell -NoProfile -File e2e\p0.ps1 -KeepServices     # 保留脚本起 BFF/隧道，便于手查
+```
+
+- 自动补齐：`docker start gsvip`（如需）→ campaign（未跑则 `deploy/dev.ps1`）→ 21038 隧道 →
+  BFF（未跑则自起；默认退出时停掉自己起的进程）。
+- 断言链：`units=6` / `camps=[0,1]` / `frames>0` → 回放 `badRecords=0` 且 `.skrp` 落盘 →
+  `/api/health` 切到新 battle → 金/经验/场次精确增加 → 重复 claim、重复 request_id 均
+  `replayed=true` → battle3d `lit>0`、末帧可渲染、无 4xx（favicon 除外）。
+- 产物：`build/e2e/<battle>.png`（60% 帧截图）、`build/e2e/last.json`；PASS 行形如
+  `[WT-E2E] PASS battle=900037 frames=113 units=6 gold=520 exp=160 screenshot=...`。
+- 无 Edge/Chrome 时浏览器检查 SKIP（不判红）；`WT_BROWSER=<路径>` 可指定浏览器。
+
 ## 6. 已知风险 / 阻塞
 
 | 风险 | 说明 | 处理 |
@@ -203,6 +232,7 @@ node -v && go version
 docker ps | grep gsvip || docker start gsvip
 curl -s http://127.0.0.1:18080/api/health    # BFF（P0.2~P0.5，可选）
 curl -s "http://127.0.0.1:18080/api/profile?role=26045"   # campaign 通道（需 -campaign + 21038 隧道）
+powershell -NoProfile -File e2e\p0.ps1 -SkipBrowser        # 一键回路（P0.6）
 ```
 
 - 先读 `docs/04-handover.md`（本文）→ `docs/02-repo-and-build.md` → `docs/05-decisions.md`。

@@ -1,7 +1,8 @@
 # simple-war-table
 
 > **WAR TABLE · 3D 远征** —— 基于 `simple-*` 技术栈的可玩 3D SLG 竖切。
-> 当前阶段：**P0.1 overlay + P0.2 world 流 + P0.3 battle3d 回放 + P0.4 真实 6v6 + P0.5 布阵/结算已跑通**（上游能力仓已钉版本）。
+> 当前阶段：**P0.1~P0.6 完整回路已跑通**（overlay、world 流、battle3d 回放、真实 6v6、
+> 9×9 布阵/结算、一键 e2e）；上游能力仓已钉版本。
 
 ## 这是什么
 
@@ -77,7 +78,7 @@ git submodule update --init --recursive
 3. 环境：Docker `gsvip`、Node 18+、Go 1.22+、tslua 工具链（见 handover）。
 4. 第一个里程碑：**P0 3D 战役**（布阵 + 真实 6v6 战斗 + battle3d + 奖励）。
 
-## 快速验证（P0.1 ~ P0.5）
+## 快速验证（P0.1 ~ P0.6）
 
 P0.1（overlay + campaign_srv）：
 
@@ -105,6 +106,13 @@ ssh -N -L 21038:127.0.0.1:21038 -p 1000 -i D:/ssh_key/id_rsa root@127.0.0.1
 # 布阵页: http://127.0.0.1:18080/lineup.html
 ```
 
+一键 e2e（P0.6，自动补齐容器/campaign/隧道/BFF，跑完停掉自己起的进程）：
+
+```powershell
+powershell -NoProfile -File e2e\p0.ps1              # 含 headless battle3d + 截图
+powershell -NoProfile -File e2e\p0.ps1 -SkipBrowser  # 只跑 API/结算
+```
+
 - `build.ps1`：overlay 全量编译（上游 `src/{framework,pb,service,share}` + `game`）。
 - `deploy\dev.ps1`：`build|sync|start|stop|restart|status|all`，经 SSH 同步到容器 `gsvip`。
 - P0.1 成功标志：容器日志出现 `[CAMPAIGN] BOOT_OK` 与 `CAMPAIGN_READY`。
@@ -114,6 +122,8 @@ ssh -N -L 21038:127.0.0.1:21038 -p 1000 -i D:/ssh_key/id_rsa root@127.0.0.1
   `900027` 为 `units 6 / frames 112 / errors 0`，`checkRendered().lit=9216/9216`。
 - P0.5 成功标志：`/lineup.html` 开战返回 `ok=true`、`report.units=6`；iframe `frames>0`、
   `errors=[]`；claim 后档案金/经验增加，重复 claim 返回 `replayed=true` 且数值不变。
+- P0.6 成功标志：`e2e\p0.ps1` 输出 `[WT-E2E] PASS battle=... frames=... units=6 ...`，
+  `build/e2e/<bid>.png` 非空；重复 claim / 重复 request_id 均 `replayed=true`。
 
 ## 纪律
 
