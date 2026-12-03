@@ -77,6 +77,26 @@ powershell -NoProfile -File e2e\p0.ps1 -Rebuild        # 先 build+sync+重启 c
   无 4xx（favicon 与 events 轮询瞬时 5xx 豁免）→ 截图 `build/e2e/table.png`。
   实测：900050 胜 / 173 帧，`lit=794/4096`，`[WT-TABLE] PASS`。
 
+## 已跑通（P1.4，2026-12-03）
+
+```powershell
+powershell -NoProfile -File e2e\p1.ps1                 # 全量（含 headless 战争桌）
+powershell -NoProfile -File e2e\p1.ps1 -SkipBrowser    # 只跑 API 回路
+powershell -NoProfile -File e2e\p1.ps1 -Reset          # 先把 worldsim 状态清回 p1.initial.json
+powershell -NoProfile -File e2e\p1.ps1 -Rebuild        # 先重编 overlay/二进制并重启
+```
+
+- 编排：容器 `gsvip` → campaign → worldsim/gateway/battle-service/battle_orch
+  （缺哪个补哪个）→ 20031/20035/21038 隧道 → BFF（自起的退出时停，`-KeepServices` 保留）。
+- `ARMY_RESET` 清军团/据点记账后再投影，因此可反复跑；`-Reset` 额外把 worldsim
+  状态重建（stop → sync -Reset → start → battle → verify）。
+- 断言：`/api/army` 3 source、军团回 home、据点未清除 → 浏览器行军/到达/开战/
+  battle3d iframe/领奖（或 `-SkipBrowser` 的 API 版本，含同 `request_id` 重放与
+  `defeated` 校验）→ 输出 `[WT-P1] PASS ...` + `build/e2e/p1.json`；截图
+  `build/e2e/table.png`，`table.json`/`table.log` 为战争桌摘要与 UTF-8 日志。
+- 实测：900060、900063（浏览器，145/173 帧，15 实体、`lit=708/4096`、+100/+30）；
+  900061、900064（`-SkipBrowser`）；`-Reset` 后 900064 PASS。
+
 ## 手段
 
 - 复用上游：`simple-battle-go/scripts/e2e-replay.ps1`（录制+转码+页面检查）、
@@ -86,5 +106,5 @@ powershell -NoProfile -File e2e\p0.ps1 -Rebuild        # 先 build+sync+重启 c
 
 ## 下一步
 
-1. P1.4：`e2e/p1.ps1` 一键回路（容器/全栈/隧道/BFF 编排 + API 断言 + 战争桌浏览器检查）。
+1. P1.5：BFF→campaign 改正式服务 API（偿还 21038 调试控制台，D16）。
 2. e2e 增加「服务重启后档案恢复」与浏览器 console 全量收集。

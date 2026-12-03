@@ -30,6 +30,7 @@ const state = {
   marchDone: false,
   engagedBattle: 0,
   claimed: false,
+  replayError: "",
   lastError: "",
 };
 let lineup = "1,0,2;2,4,2;3,8,2";
@@ -495,6 +496,7 @@ async function engage() {
   if (!near) return;
   const requestId = "e-" + Date.now();
   el.btnEngage.disabled = true;
+  state.replayError = "";
   el.engageMsg.textContent = "开战中（等待战报，最多 60s）…";
   try {
     const data = await api("POST", "/api/engage", {
@@ -533,6 +535,7 @@ function showResult(data) {
   el.claimMsg.textContent = "";
   el.claimMsg.className = "msg";
   el.engageMsg.textContent = "";
+  state.replayError = data.replay_error || "";
   el.stageWrap.hidden = !!data.replay_error;
   if (!data.replay_error) {
     el.stage.src = `/art/experiments/battle3d/index.html?battle=0&t=${Date.now()}`;

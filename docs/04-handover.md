@@ -104,13 +104,25 @@
    - 实测 `e2e/table_check.mjs` PASS：15 实体分类 3/6/3/3、canvas `lit=794/4096`、
      engage 900050 胜/173 帧/iframe 嵌入、领奖 +100/+30、console 零错误、
      截图 `build/e2e/table.png`。
+15. P1.4 一键 e2e 跑通（2026-12-03）：
+   - `e2e/p1.ps1`：容器 → campaign → worldsim/gateway/battle-service/battle_orch
+     （缺哪个补哪个）→ 20031/20035/21038 隧道 → BFF → `ARMY_RESET`（可重复跑）
+     → `e2e/table_check.mjs` → `build/e2e/p1.json` + `table.png`；
+   - 参数：`-SkipBrowser`（API 回路）、`-Reset`（stop → sync -Reset → start →
+     battle → verify）、`-Rebuild`（dev.ps1 -Action all + p1.ps1 -Action all/battle）、
+     `-KeepServices`；
+   - 实测：900060/900063（浏览器，胜，145/173 帧，15 实体、`lit=708/4096`、+100/+30）；
+     `-SkipBrowser` 900061/900064；`-Reset` 后 900064 PASS；
+   - `table_check.mjs` 新增 `--json-out`（机器可读摘要）与 `--log`（UTF-8 日志，
+     规避 WinPS 5.1 管道偶发乱码），失败时打印 `replay_error`/`claimMsg`/`lastError`；
+   - `table.js` 把 `replay_error` 记进 `state.replayError` 供 e2e 断言。
 
 ## 2. 当前状态
 
 | 项 | 状态 |
 |---|---|
 | 运行代码 | **P0.1~P0.6 完整回路**（campaign/布阵/结算/e2e + world 流 + battle3d） |
-| P1 | **路线 2**（worldsim 权威）；P1.0~P1.3 已完成（接线/行军/6v6/战争桌），P1.4 待做 |
+| P1 | **路线 2**（worldsim 权威）；P1.0~P1.4 已完成（接线/行军/6v6/战争桌/一键 e2e）；下一步 P1.5（正式服务 API 偿还 dev 控制台） |
 | 设计/交接文档 | 完成（本目录 + `07-p1-wartable.md`） |
 | 上游 submodule | 已钉（见 `versions.json` / `git submodule status`） |
 | overlay 构建脚本 | 已实现 `build.ps1`（全量 212 Lua；tslua `7.1.0+da9ae99`） |
@@ -159,7 +171,7 @@
    - P1.2 到达/6v6（已完成 2026-12-03）：上游 `BattleOrchDeploy`（U2 `0b8c281`）、
      campaign `ARMY_ENGAGE`、BFF `/api/engage`、`battle_orch_auto_encounter=0`（C1）；
    - P1.3 3D 战争桌（已完成 2026-12-03）：`web/table.*` + `e2e/table_check.mjs`；
-   - P1.4 `e2e/p1.ps1` 一键回路。
+   - P1.4 一键 e2e（已完成 2026-12-03）：`e2e/p1.ps1`（浏览器/`-SkipBrowser`/`-Reset`）。
    - 细节/判据/跨仓任务见 [07-p1-wartable.md](07-p1-wartable.md)。
 
 ## 5. 环境
@@ -191,7 +203,8 @@ powershell -NoProfile -File deploy\dev.ps1 -Action stop
 powershell -NoProfile -File deploy\p1.ps1 -Action all -Reset   # P1 worldsim→gateway 接线
 powershell -NoProfile -File deploy\p1.ps1 -Action battle        # battle-service + battle_orch
 powershell -NoProfile -File deploy\p1.ps1 -Action army          # 军团/行军/到达/幂等
-# P1.3 战争桌：容器内 gate（launcher/gate）+ 隧道 20031/20035/21038 + BFF 后
+powershell -NoProfile -File e2e\p1.ps1                          # P1.4 一键回路（含战争桌）
+# 战争桌单跑：容器内 gate（launcher/gate）+ 隧道 20031/20035/21038 + BFF 后
 node e2e/table_check.mjs --stage-x 2600 --stage-y 2000 --screenshot build/e2e/table.png
 ```
 
@@ -293,6 +306,8 @@ powershell -NoProfile -File e2e\p0.ps1 -KeepServices     # 保留脚本起 BFF/�
 | worldsim 幂等键序 | cjson 键序跨进程不稳曾致 `request_conflict` | 已修（`9040a71` 规范化 JSON）；升级前旧台账清一次 |
 | P1 守军平衡 | 守军 4/5/6 强于玩家 1/2/3，多数阵型为负 | col2 rows 0/4/8 可胜；数值调参留 P3 内容表 |
 | P1 快照延迟 | worldsim `--out` 1s 级 | P1 可接受；P2 换实时尾部 |
+| BFF 转码 exit 5 | BFF 由 **agent/CI 工具会话**拉起时，它 spawn 的 `server_replay.mjs` 可能 `exit status 5` 且无 stderr（会话结束后子进程被拦截）；同一会话内起的 BFF 正常 | 转码失败先看 `build/bff.log`；BFF 请在**普通终端**（或同一命令会话内）启动，`-node` 用绝对路径 |
+| P1 行军 `eta_ms=0` | `eta_ms` 是 worldsim `remain_ms` 汇总；单位已在目标点时为 0 | 不要用 `eta_ms>0` 判到达；轮询 `/api/army/events` 看 `status=idle`+`pos` |
 | Fyne 尺寸 | 4000×3000 vs 4000×4000 | 本仓主客户端是 Web；Fyne 仅调试 |
 | 两条 CI | 能力仓/产品仓 | 产品 e2e 是唯一可信验收 |
 

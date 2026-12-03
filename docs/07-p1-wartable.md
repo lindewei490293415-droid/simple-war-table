@@ -194,6 +194,20 @@ powershell -NoProfile -File deploy\p1.ps1 -Action army     # ENSURE → MARCH �
 > `battle_orch_auto_encounter=0` → 起 battle-service/battle_orch。gateway 需要
 > `--battle-addr`（`Start-Gateway` 已带），否则 `StreamAddBattle` 会 unsupported。
 
+**P1.4 一键 e2e（推荐入口）**：
+
+```powershell
+powershell -NoProfile -File e2e\p1.ps1                 # 浏览器全回路
+powershell -NoProfile -File e2e\p1.ps1 -SkipBrowser    # 只跑 API 断言
+powershell -NoProfile -File e2e\p1.ps1 -Reset          # 先重建 worldsim 状态
+powershell -NoProfile -File e2e\p1.ps1 -Rebuild        # 先重编 overlay/二进制
+```
+
+> 脚本自动补齐：容器 → campaign → worldsim/gateway/battle-service/battle_orch
+> （缺哪个补哪个）→ 20031/20035/21038 隧道 → BFF；随后 `ARMY_RESET` 清掉
+> 军团/据点记账（不重启 worldsim，可反复跑）→ 战争桌浏览器检查 → `[WT-P1] PASS`。
+> 自带起停的隧道/BFF 在退出时停掉（`-KeepServices` 保留）。
+
 手动等价命令（容器内，二进制在 `/app/simple-battle-go/bin`）：
 
 ```bash
@@ -238,7 +252,7 @@ ssh -N -L 21038:127.0.0.1:21038 -p 1000 -i D:/ssh_key/id_rsa root@127.0.0.1
 | P1.1 军团/行军（已完成 2026-12-03） | `/api/army` 3 单位 camp 0；`/api/march` 后 3 个 source 位置单调接近目标；同 `request_id` 重放 `replayed=true`。实测：sources `1004181..1004183` → (2200,2200)，events seq 8/9/10 全部 `unit_arrived`，`army_busy` 生效，BFF 三接口通过 |
 | P1.2 到达/6v6（已完成 2026-12-03） | 实测：`ARMY_MARCH` 到据点 → `/api/engage`（900044/45/46/47/48 五场）`units=6/camps=[0,1]/frames=96~183`；同 rid 重放 `replayed=true` 且 `claimed=true`；claim 后军团回 idle；胜场（900048，col2 rows 0/4/8）守军 `defeated=true`，再 engage 返回 `garrison_defeated`；回放 `play units=6` |
 | P1.3 3D 战争桌（已完成 2026-12-03） | `web/table.html/js/css`（Three.js + CDN importmap，同 battle3d）：登录 → world WS → 实体分类 → 点选军团 → 点地行军（`/api/march`）→ events 轮询确认到达 → 布阵面板 → `/api/engage` → battle3d iframe → claim。实测 `e2e/table_check.mjs` PASS：15 实体分类 army3/city6/npc3/garrison3、canvas `lit=794/4096`、engage 900050 胜/173 帧/iframe 嵌入、领奖 +100/+30、console 零错误、截图 `build/e2e/table.png` |
-| P1.4 e2e | `e2e/p1.ps1` 输出 `[WT-P1] PASS battle=... frames=... units=6 gold=...`，截图落 `build/e2e/` |
+| P1.4 一键回路（已完成 2026-12-03） | `e2e/p1.ps1` 一键：容器/campaign/世界栈/三条隧道/BFF 自动补齐 → `ARMY_RESET` 清军团/据点记账 → `e2e/table_check.mjs` 浏览器全回路 → `[WT-P1] PASS` + `build/e2e/{p1,table}.json` + `table.png`。实测：900060/900063（胜，145/173 帧，`lit=708/4096`，15 实体，领奖 +100/+30）；`-SkipBrowser` 走 API 回路（900061/900064）；`-Reset` 全量重建 worldsim 状态后 900064 PASS |
 
 ## 10. 任务拆解（每批一个 commit）
 
@@ -250,7 +264,7 @@ ssh -N -L 21038:127.0.0.1:21038 -p 1000 -i D:/ssh_key/id_rsa root@127.0.0.1
 | P1.1 | campaign `ARMY_ENSURE/MARCH/EVENTS` + `campaign_profiles.army`；BFF `/api/army`、`/api/march`、`/api/army/events` | 已完成：`p1.ps1 -Action army` PASS；3 source 到达 + rid 幂等 + `army_busy` |
 | P1.2 | 上游 `BattleOrchDeploy`（U2）；campaign `ARMY_ENGAGE`；BFF `/api/engage`；`battle_orch_auto_encounter=0`（C1） | 已完成：5 场 6v6 + 幂等 + 首胜清据点 |
 | P1.3 | `web/` Three.js 战争桌（城市/据点/军团/相机/点选/下令）+ `e2e/table_check.mjs` | 已完成：分类 army3/city6/npc3/garrison3、engage 900050 胜、console 零错误 |
-| P1.4 | `e2e/p1.ps1` 一键回路 + 截图 | PASS 行 |
+| P1.4 | `e2e/p1.ps1` 一键回路 + 截图 | 已完成：`[WT-P1] PASS`（浏览器 900063；API 900064） |
 
 ### 跨仓任务
 

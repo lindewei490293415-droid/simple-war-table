@@ -28,6 +28,10 @@ const base = String(arg("base", "http://127.0.0.1:18080")).replace(/\/+$/, "");
 const stageX = Number(arg("stage-x", 2600));
 const stageY = Number(arg("stage-y", 2000));
 const screenshot = arg("screenshot", "");
+const jsonOut = arg("json-out", "");
+// UTF-8 log copy for callers whose console decoding is unreliable (e.g. WinPS 5.1
+// piping node stdout: multi-byte chars can split across read chunks).
+const logPath = arg("log", "");
 const timeoutMs = Number(arg("timeout", 90000));
 
 const BROWSERS = [
@@ -48,10 +52,17 @@ const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 const port = 9800 + Math.floor(Math.random() * 300);
 const userDir = mkdtempSync(resolve(tmpdir(), "wt-table-"));
 const problems = [];
-const ok = (m) => console.log("  ok  " + m);
+const logLines = [];
+const say = (line) => {
+    logLines.push(line);
+    console.log(line);
+};
+const ok = (m) => say("  ok  " + m);
 const fail = (m) => {
     problems.push(m);
-    console.error("  ERR " + m);
+    const line = "  ERR " + m;
+    logLines.push(line);
+    console.error(line);
 };
 
 const child = spawn(browser, [
@@ -64,6 +75,12 @@ const child = spawn(browser, [
 ], { stdio: "ignore", windowsHide: true });
 
 function cleanup(code) {
+    if (logPath) {
+        try {
+            mkdirSync(dirname(resolve(logPath)), { recursive: true });
+            writeFileSync(resolve(logPath), logLines.join("\n") + "\n", "utf8");
+        } catch { /* ignore */ }
+    }
     try { child.kill(); } catch { /* ignore */ }
     try { rmSync(userDir, { recursive: true, force: true }); } catch { /* ignore */ }
     process.exit(code);
@@ -224,20 +241,29 @@ async function main() {
     const verdict = await evaluate("document.getElementById('verdict').textContent");
     const battleId = await evaluate("document.getElementById('rBattle').textContent");
     const frames = await evaluate("document.getElementById('rFrames').textContent");
-    const iframeSrc = await evaluate("document.getElementById('stage').src || ''");
+    const units = await evaluate("document.getElementById('rUnits').textContent");
+    const alive = await evaluate("document.getElementById('rAlive').textContent");
+    const iframeSrc = await evaluate("document.getElementById('stage').getAttribute('src') || ''");
     ok(`开战 battle=${battleId} verdict=${verdict} frames=${frames} iframe=${iframeSrc ? "已嵌入" : "无"}`);
     if (!iframeSrc.includes("/art/experiments/battle3d/index.html")) {
-        fail("battle3d iframe 未嵌入");
+        const replayError = await evaluate("window.__wt.state.replayError || ''");
+        fail(`battle3d iframe 未嵌入（replay_error=${replayError || "无"} src=${iframeSrc || "空"}）`);
     }
 
-    // 领奖（幂等）
+    // 领奖（幂等）；失败时带上 claimMsg/lastError，区分服务端错误与 UI 问题。
     await evaluate("window.__wt.claim().catch(() => {})");
-    await waitFor(
-        "window.__wt.state.claimed === true",
-        "领奖完成",
-        30000,
-    );
+    let claimed = false;
+    const claimDeadline = Date.now() + 30000;
+    while (Date.now() < claimDeadline) {
+        if (await evaluate("window.__wt.state.claimed === true")) { claimed = true; break; }
+        await sleep(500);
+    }
     const claimMsg = await evaluate("document.getElementById('claimMsg').textContent");
+    if (!claimed) {
+        const lastError = await evaluate("window.__wt.state.lastError || ''");
+        fail(`领奖未完成 claimMsg="${claimMsg}" lastError="${lastError}"`);
+        throw new Error("claim failed");
+    }
     ok("领奖 " + claimMsg);
 
     const realErrors = pageErrors.filter((e) => !/Failed to load resource/.test(e));
@@ -261,6 +287,24 @@ async function main() {
         writeFileSync(resolve(screenshot), Buffer.from(shot.data, "base64"));
         ok(`截图 ${resolve(screenshot)}`);
     }
+
+    if (jsonOut) {
+        const summary = {
+            battleId: Number(battleId),
+            verdict: verdict,
+            frames: Number(frames),
+            units: Number(units),
+            alive: Number(alive),
+            lit: Number(probe.lit),
+            counts: JSON.parse(String(counts)),
+            claim: claimMsg,
+            screenshot: screenshot || "",
+            ok: problems.length === 0,
+        };
+        mkdirSync(dirname(resolve(jsonOut)), { recursive: true });
+        writeFileSync(resolve(jsonOut), JSON.stringify(summary, null, 2) + "\n");
+        ok(`摘要 ${resolve(jsonOut)}`);
+    }
 }
 
 try {
@@ -274,8 +318,9 @@ try {
 }
 
 if (problems.length) {
+    logLines.push("[WT-TABLE] FAIL " + problems.join("; "));
     console.error("[WT-TABLE] FAIL " + problems.join("; "));
     cleanup(1);
 }
-console.log("[WT-TABLE] PASS");
+say("[WT-TABLE] PASS");
 cleanup(0);

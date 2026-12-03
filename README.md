@@ -3,7 +3,8 @@
 > **WAR TABLE · 3D 远征** —— 基于 `simple-*` 技术栈的可玩 3D SLG 竖切。
 > 当前阶段：**P0.1~P0.6 完整回路已跑通**（overlay、world 流、battle3d 回放、真实 6v6、
 > 9×9 布阵/结算、一键 e2e）；**P1 路线 2 的 P1.0 接线 / P1.1 行军 / P1.2 到达 6v6 /
-> P1.3 战争桌已跑通**（`/api/army`、`/api/march`、`/api/engage`、`web/table.html`）。
+> P1.3 战争桌 / P1.4 一键 e2e 已跑通**（`/api/army`、`/api/march`、`/api/engage`、
+> `web/table.html`、`e2e/p1.ps1`）。
 > 设计见 [docs/07-p1-wartable.md](docs/07-p1-wartable.md)。
 
 ## 这是什么
@@ -145,6 +146,14 @@ P1.3 战争桌（`web/table.html`：点军团 → 点地行军 → 到达出布�
 # 前置：容器内 gate（launcher/gate）+ 隧道 20031/20035/21038 + BFF
 node e2e/table_check.mjs --stage-x 2600 --stage-y 2000 --screenshot build/e2e/table.png
 # 实测：[WT-TABLE] PASS（15 实体分类、engage 900050 胜/173 帧、console 零错误）
+```
+
+P1.4 一键回路（容器/campaign/世界栈/隧道/BFF 自动补齐 → 战争桌 → `[WT-P1] PASS`）：
+
+```powershell
+powershell -NoProfile -File e2e\p1.ps1              # 浏览器全回路 + 截图
+powershell -NoProfile -File e2e\p1.ps1 -SkipBrowser # 只跑 API 断言
+powershell -NoProfile -File e2e\p1.ps1 -Reset       # 先把 worldsim 状态清回初始表
 ```
 
 - `build.ps1`：overlay 全量编译（上游 `src/{framework,pb,service,share}` + `game`）。
