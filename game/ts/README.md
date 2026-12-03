@@ -11,10 +11,11 @@
 ```text
 game/ts/src/
 ├─ core/                 # 零运行时依赖的纯逻辑（Node 可直测）
-│  ├─ stage_core.ts      # 关卡/阵容校验/奖励计算（待实现）
-│  └─ ...
+│  ├─ battle_core.ts     # 6v6 计划/9×9 阵型/奖励/战报摘要（P0.4/P0.5）
+│  ├─ army_core.ts       # P1 军团 source/行军/到达事实/6 source（路线 2）
+│  └─ stage_core.ts      # 关卡/阵容校验/奖励计算（待实现）
 └─ service/
-   └─ campaign_srv.ts    # P0.1 hello；后续接 Mongo/RPC/worldsim/battle_orch
+   └─ campaign_srv.ts    # 服务装配：Mongo/battle_orch/worldsim（P0.5 已有）
 ```
 
 - `core` 不允许 import skynet/sngo/db；用纯函数 + 注入。

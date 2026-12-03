@@ -30,13 +30,19 @@
 
 ## P1 · 战争桌
 
-目标：3D 沙盘 + worldsim 行军 + 据点/遭遇 + 回桌。
+目标：3D 沙盘 + worldsim 行军 + 据点/遭遇 + 回桌。**路线 2 已拍板（D19）**：
+世界权威在 worldsim，gateway 只读快照；玩家军团由 campaign 投影并行军。
+设计与接口见 [07-p1-wartable.md](07-p1-wartable.md)。
 
-- 3D 沙盘场景（城市/据点/军团/资源；复用 Cinema 管线/英雄资产）。
-- 点击军团 → 目的地 → `WorldSimMove`；BFF 推 world 流。
-- 到达/接触 → campaign_srv 触发 battle_orch；战斗结束回桌。
-- 据点清除/领土/资源变化；存档恢复。
-- 验收：点军团→行军→到达→开战→回桌；AOI/断线重连可用。
+| 任务 | 内容 | 验收 |
+|---|---|---|
+| P1.0 世界接线 | `deploy/world/p1.initial.json`；worldsim `--out` → gateway `--world-data --world-reload`；gateway `--role-units=false`（U1）；全栈启动脚本 | 世界实体数与 worldsim 快照对拍；`world.html` 位置随 tick 变化 |
+| P1.1 军团/行军 | campaign 持久军团（`ARMY_ENSURE/MARCH/EVENTS`）+ `campaign_profiles.army`；BFF `/api/army`、`/api/march`、`/api/army/events` | 3 单位单调接近；到达误差 ≤1 tick；同 `request_id` 幂等 |
+| P1.2 到达/6v6 | 上游 `BattleOrchDeploy`（U2）；campaign `ARMY_ENGAGE`；BFF `/api/engage`；`battle_orch_auto_encounter=0`（C1） | 6 单位/2 阵营/frames>0；重复 engage 返回原 battle |
+| P1.3 3D 战争桌 | Three.js 沙盘（城市/据点/军团/相机/点选/下令）+ world WS | 点军团→点目的地→位置连续变化；console 零错误 |
+| P1.4 e2e | `e2e/p1.ps1`：行军→到达→布阵→6v6→battle3d→领奖→回桌 | `[WT-P1] PASS` + 截图 |
+
+> P0.5 的 `CAMPAIGN_FIGHT`（固定 8801~8806）保留为回归用例；`e2e/p0.ps1` 继续守护 P0。
 
 ## P2 · 实时 / 无缝
 

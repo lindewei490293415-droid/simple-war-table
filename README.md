@@ -2,7 +2,8 @@
 
 > **WAR TABLE · 3D 远征** —— 基于 `simple-*` 技术栈的可玩 3D SLG 竖切。
 > 当前阶段：**P0.1~P0.6 完整回路已跑通**（overlay、world 流、battle3d 回放、真实 6v6、
-> 9×9 布阵/结算、一键 e2e）；上游能力仓已钉版本。
+> 9×9 布阵/结算、一键 e2e）；**P1 已拍板路线 2**（worldsim 世界权威），
+> 设计见 [docs/07-p1-wartable.md](docs/07-p1-wartable.md)。
 
 ## 这是什么
 
@@ -45,6 +46,7 @@
 | [docs/04-handover.md](docs/04-handover.md) | **本次交接：现状/下一步/环境/风险** |
 | [docs/05-decisions.md](docs/05-decisions.md) | D1~D12 决策记录 |
 | [docs/06-upstream.md](docs/06-upstream.md) | submodule 版本、bump 流程、跨仓改动归属 |
+| [docs/07-p1-wartable.md](docs/07-p1-wartable.md) | **P1 战争桌（路线 2）设计与任务拆解** |
 | [AGENTS.md](AGENTS.md) | 给 AI/新协作者的硬规则与踩坑 |
 
 > 调研源头是 `simple-server` 的

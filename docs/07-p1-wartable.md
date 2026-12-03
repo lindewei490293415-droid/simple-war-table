@@ -1,0 +1,252 @@
+# 07 · P1 战争桌（路线 2：worldsim 世界权威）
+
+> 状态：**accepted**（2026-12-03，用户拍板路线 2）。
+> 本文是 P1 的设计与任务拆解；实现按 §10 的批次推进，判据写在 §9。
+
+## 1. 目标与非目标
+
+**目标（P1 竖切）**：3D 战争桌 → 选中军团 → 点目的地行军 → 到达据点 →
+9×9 布阵 → 真实 6v6 → battle3d 播放 → 结算 → 回桌，可重复打 3 个据点。
+
+**非目标**：实时 3D 战斗（P2）、多玩家同世界、完整 world-sim 玩法
+（资源/领土/生产）、把 worldsim 的战斗规则搬进本仓。
+
+## 2. 决策
+
+| 编号 | 决策 | 理由 |
+|---|---|---|
+| **D19** | 世界权威 = **worldsim**；gateway 只读 `--world-data` 快照；玩家军团由 campaign 用 `BattleOrchSpawn` 投影到 worldsim，行军走 `WorldSimMove` | 与 `docs/01` 的权威划分一致；worldsim 已有 state/WAL/A*/事件/接触事实；gateway 的 `--world-data` 已在 P0.4 验证 |
+| **D20** | 遭遇后的 6v6 由 **campaign 显式触发**；`battle_orch_auto_encounter=0` | 自动遭遇只支持 **1v1**（`StartBattle([a,b])`），会抢在布阵前开战；6v6 走 `BattleOrchStart` 的 N source 入口 |
+| **D21** | 阵型用上游新增 `BattleOrchDeploy` 更新 idle 单位的 `gx/gy`；产品不直接写 `world_units` | `BattleOrchSpawn` 按 `request_id` 幂等，不能改阵型；直接写库会绕过 battle_orch 权威 |
+
+## 3. 权威与数据流
+
+```text
+浏览器（web/ 3D 战争桌）
+  │ JSON：GET /api/army · POST /api/march · POST /api/engage
+  ▼
+BFF（bridge/）── 调试控制台（dev，21038）──► campaign_srv（game/）
+                                                ├─ WorldSimMove / WorldSimEvents ──► worldsim:50061
+                                                ├─ BattleOrchSpawn / Deploy / Start ─► battle_orch
+                                                └─ Mongo：campaign_profiles / world_units / battle_reports
+worldsim ── --out world.live.json ──► gateway --world-data --world-reload 1s
+                                          │
+                                          └─ world 流 ──► BFF WS ──► 浏览器
+```
+
+| 关注点 | 权威 | 说明 |
+|---|---|---|
+| 单位位置/路线/到达事实 | **worldsim** | `WorldSimMove`/`WorldSimEvents`；`--out` 是 gateway 的输入 |
+| 战斗可用性/阵营/阵型/战斗态 | **battle_orch `world_units`** | `BattleOrchSpawn`/`Deploy`/`Start`；`status=idle/battle_hold` |
+| 角色 → 军团归属/据点/奖励 | **campaign_srv** | 本仓 Mongo 集合（D8） |
+| 世界呈现 | gateway `world` 流 | 只读 worldsim 快照，不模拟 |
+
+> 客户端索引 ≠ worldsim source index：gateway 会把 source 重映射成稠密的
+> client index。P1 的 `/api/march` 只收世界坐标，source 映射留在 campaign；
+> 前端用 `/api/army` 的 `pos` 画“我的军团”，WS 实体只作环境呈现。
+
+## 4. 单位模型与 source 分配
+
+| 实体 | source | 阵营 | unit_id | 数量 |
+|---|---|---|---|---|
+| 玩家军团 | `900000 + role*4 + slot`（slot 1..3） | 0 | 1..3 | 3 |
+| 据点守军 | `800000 + stage*4 + slot`（slot 1..3） | 1 | 4..6 | 3 |
+
+- P0 的 `8801..8806` 保留给 `CAMPAIGN_6V6`/`CAMPAIGN_FIGHT`，不与 P1 复用。
+- 同一 role 的 source 稳定（重登幂等）；`BattleOrchSpawn` 的
+  `request_id = bos-<world>-<source>` 天然幂等。
+- P1 是单玩家竖切：守军 source 按 stage 共享；多玩家同世界前要改成
+  `(stage, role)` 维度（P3）。
+
+## 5. campaign 数据模型（`campaign_profiles` 扩展）
+
+```js
+{
+  role, world_id, gold, exp, battles, wins,
+  army: {
+    sources: [s1, s2, s3],
+    home: { x, y },
+    pos: { x, y },                 // 最后一次已知位置（事件/快照）
+    status: "idle" | "marching" | "battle" | "defeated",
+    march: { request_id, to_x, to_y, started_ms },
+    cursor: 0,                     // worldsim 事件游标
+    battle_id: 0
+  },
+  garrisons: {
+    "1": { stage: 1, sources: [...], pos: { x, y }, defeated: false, battle_id: 0 }
+  },
+  requests: { ... },               // 已有：request_id → battle_id
+  claims: { ... }                  // 已有：battle_id → reward
+}
+```
+
+`SaveProfile` 目前 `$set` 固定字段，需要把 `army`/`garrisons` 一并写入
+（缺省时补空对象，兼容 P0 档案）。
+
+## 6. 接口
+
+### 6.1 BFF（浏览器唯一入口）
+
+| 方法 | 路径 | 请求 | 返回 |
+|---|---|---|---|
+| GET | `/api/army` | `?role=` | `{ok, army, garrisons, profile}` |
+| POST | `/api/march` | `{role, request_id, to:{x,y}}` | `{ok, request_id, sources, eta_ms, army}` |
+| GET | `/api/army/events` | `?role=&since=` | `{ok, events, next_seq, army}` |
+| POST | `/api/engage` | `{role, request_id, stage, lineup:[3]}` | 复用 P0.5 的 `report/reward/skrp/play/profile` |
+
+错误：`409 busy`（军团在战斗/已行军）、`400 bad_request`、`504 pending`
+（同 `request_id` 重试，沿用 D18）。
+
+### 6.2 campaign 调试命令（dev 通道，P1 暂留）
+
+| 命令 | 参数 | 说明 |
+|---|---|---|
+| `ARMY_ENSURE` | `role` | 幂等投影玩家 3 单位（`BORCH_SPAWN`） |
+| `ARMY_STATE` | `role` | 返回 army/garrisons JSON |
+| `ARMY_MARCH` | `role\|rid\|x\|y` | 3 次 `WorldSimMove`（`<rid>.1..3`） |
+| `ARMY_EVENTS` | `role\|since` | 拉 `WorldSimEvents`，推进 cursor/位置/到达 |
+| `ARMY_ENGAGE` | `role\|rid\|stage\|lineup` | `Deploy` → `BattleOrchStart` 6 source → 等战报 |
+| `GARRISON_ENSURE` | `stage` | 幂等投影据点守军 |
+
+> `ARMY_*` 与 `CAMPAIGN_*` 共用 21038 调试控制台；P1 继续 dev-only，
+> 正式服务 API 留 P1.5/P2（D16 的偿还项）。
+
+## 7. 时序
+
+### 7.1 首次进入 / 出征准备
+
+```text
+BFF GET /api/army?role=26045
+→ campaign ARMY_STATE：无 army 则 ARMY_ENSURE
+→ BattleOrchSpawn ×3（camp 0，home=(2000,2000)）
+→ GARRISON_ENSURE ×3（camp 1，据点=(2600,2000)）
+→ worldsim 生成 unit_spawned → --out → gateway → world 流
+```
+
+### 7.2 行军
+
+```text
+POST /api/march {request_id, to}
+→ campaign 校验：idle、目标在世界内、无进行中的 march
+→ WorldSimMove ×3（request_id=<rid>.1/.2/.3，目标 y+40*i 保持队形）
+→ army.status=marching, march={...}, 保存档案
+→ 返回 eta_ms（worldsim remain_ms）
+```
+
+### 7.3 到达
+
+```text
+BFF GET /api/army/events?since=<cursor>
+→ campaign WorldSimEvents {since_seq, limit}
+→ 记 unit_arrived；3 个 source 全到 → army.status=idle, pos=目标
+→ 返回 events + next_seq；前端据此打开“布阵”入口
+```
+
+### 7.4 布阵 → 6v6 → 结算
+
+```text
+POST /api/engage {request_id, stage, lineup}
+→ campaign 校验 lineup（复用 battle_core.ValidateLineup）
+→ BattleOrchDeploy：把 3+3 个 idle 单位的 gx/gy 更新为阵型
+→ BattleOrchStart：6 个 source（3+3，两阵营）
+→ 等 battle_reports（≤60s，D18）
+→ 返回 report/reward/skrp；BFF 分块取回放并热切换
+→ POST /api/claim：claims[battleId] 幂等发奖
+→ campaign：army.status=idle、garrison.defeated=true（P1 只记状态）
+```
+
+### 7.5 回桌
+
+```text
+claim 成功 → 前端回战争桌
+→ GET /api/army 刷新（军团位置/据点状态/资源）
+→ 下一个据点
+```
+
+## 8. 世界流接线（P1 栈）
+
+所有 Lua/Go 服务放容器 `gsvip`；宿主机只跑 BFF + 三条 SSH 隧道。
+
+```bash
+# 容器内（二进制在 /app/simple-battle-go/bin）
+worldsim \
+  --init /app/simple-server/p1/world.initial.json \
+  --out  /app/simple-server/p1/world.live.json \
+  --state /app/simple-server/p1/world.state.json \
+  --tick 100ms --npc-speed 100 --contact-radius 10 \
+  --ctrl-listen 127.0.0.1:50060 --rpc-listen 127.0.0.1:50061
+
+gateway \
+  --listen 127.0.0.1:20035 \
+  --secret ss-local-dev-4f8c1e2a --battle-secret ss-local-dev-4f8c1e2a \
+  --battle-addr 127.0.0.1:50051 --ctrl-listen 127.0.0.1:50062 \
+  --world-data /app/simple-server/p1/world.live.json --world-reload 1s \
+  --world-battles=false --role-units=false
+```
+
+- `--listen 20035` 与 `gate.ini` 的 `stream_addr` 对齐（登录响应直接可用）；
+  P0.4 的 50063 是无登录的纯服务端链路，两者不冲突。
+- `--world-battles=false`：worldsim 已持有战场行（`WorldSimBattle` 写入
+  `battle_id`），gateway 不再重复投影。
+- `--role-units=false`：关闭 gateway 自带的 2 个玩家军团（上游 U1），
+  否则世界流会同时出现 gateway 军团和 campaign 投影的军团。
+- 世界初始表 `p1/world.initial.json` 由本仓 `deploy/world/` 提供
+  （城市 kind=0、NPC kind=1、state=0/1），P1.0 落。
+
+宿主机：
+
+```powershell
+ssh -N -L 20031:127.0.0.1:20031 -p 1000 -i D:/ssh_key/id_rsa root@127.0.0.1
+ssh -N -L 20035:127.0.0.1:20035 -p 1000 -i D:/ssh_key/id_rsa root@127.0.0.1
+ssh -N -L 21038:127.0.0.1:21038 -p 1000 -i D:/ssh_key/id_rsa root@127.0.0.1
+.\bin\wtbridge.exe -root . -gate 127.0.0.1:20031 -campaign 127.0.0.1:21038
+```
+
+## 9. 验收判据
+
+| 阶段 | 判据 |
+|---|---|
+| P1.0 世界接线 | worldsim `--out` 单位数 = gateway `/api/health` 世界实体数（扣除 gateway 自己的角色军团，应为 0）；`world.html` 位置随 worldsim tick 变化 |
+| P1.1 军团/行军 | `/api/army` 3 单位 camp 0；`/api/march` 后 3 个 source 位置单调接近目标，到达误差 ≤1 tick；同 `request_id` 重放 `replayed=true` 且不重复开战 |
+| P1.2 到达/6v6 | `ARMY_EVENTS` 3 个 `unit_arrived` 后 status=idle；`/api/engage` 返回 `units=6/camps=[0,1]/frames>0`；重复 engage 同 rid 返回原 battle |
+| P1.3 3D 战争桌 | 点击军团→点目的地→WS 位置连续变化；到达后出现布阵入口；console 零错误、canvas 非空 |
+| P1.4 e2e | `e2e/p1.ps1` 输出 `[WT-P1] PASS battle=... frames=... units=6 gold=...`，截图落 `build/e2e/` |
+
+## 10. 任务拆解（每批一个 commit）
+
+| 批次 | 内容 | 验证 |
+|---|---|---|
+| **P1-doc**（本批） | 本文 + D19~D21 + 路线图/交接/端口文档 | 文档一致性检查 |
+| **P1-core**（本批） | `game/ts/src/core/army_core.ts` + 单测（source/行军/事件/接触/6 source） | `node --test`、overlay 212 Lua |
+| P1.0 | `deploy/world/p1.initial.json`、全栈启动脚本、gateway `--role-units=false`（上游 U1）、worldsim→gateway 实跑 | 世界实体数对拍 |
+| P1.1 | campaign `ARMY_ENSURE/MARCH/EVENTS` + `campaign_profiles.army`；BFF `/api/army`、`/api/march`、`/api/army/events` | 位置推进/到达断言 |
+| P1.2 | 上游 `BattleOrchDeploy`（U2）；campaign `ARMY_ENGAGE`；BFF `/api/engage`；`battle_orch_auto_encounter=0`（产品部署配置，C1） | 6v6 战报 + 幂等 |
+| P1.3 | `web/` Three.js 战争桌（城市/据点/军团/相机/点选/下令） | 浏览器验收 |
+| P1.4 | `e2e/p1.ps1` 一键回路 + 截图 | PASS 行 |
+
+### 跨仓任务
+
+| 编号 | 仓库 | 内容 |
+|---|---|---|
+| U1 | `simple-battle-go` | gateway `--role-units`（默认 true；P1 传 false，登录不再建自带军团） |
+| U2 | `simple-server` | `BattleOrchDeploy`：批量更新 idle 单位的 `gx/gy`（按 source 列表，幂等），供 9×9 阵型使用 |
+| U3（可选） | `simple-battle-go` | worldsim `WorldSimDespawn`：据点清除后移除守军（P1 可先只记 `defeated`，不删单位） |
+| C1 | 本仓部署 | `battle_orch_auto_encounter=0` 的配置落地方式（产品 `deploy/config` 覆盖，或上游加开关） |
+
+## 11. 风险与开放问题
+
+- **gateway 自带军团**：不改 U1 会出现两套玩家军团；P1.0 前必须解决。
+- **阵型更新**：没有 U2 就只能用默认 gx/gy，9×9 布阵失去意义。
+- **自动遭遇**：`auto_encounter=1` 会在到达时先打 1v1；C1 必须先落地。
+- **快照延迟**：worldsim `--out` 默认 1s 级，行军视觉有约 1s 滞后；P1 可接受，P2 换实时尾部。
+- **守军残留**：P1 不删单位，`defeated` 只影响 campaign 逻辑；前端要隐藏/灰化。
+- **多玩家**：守军 source 共享、`world_units` 单 world；P1 明确单玩家。
+- **dev 通道**：BFF→campaign 仍是 21038 调试控制台；正式 API 是 P1.5/P2 的偿还项。
+- **客户端索引**：world 流的 client index 与 source 不同；前端不要用 source 画单位，
+  用 `/api/army.pos` 画自己的军团。
+
+## 12. 与 P0 的关系
+
+P0.5 的 `CAMPAIGN_FIGHT`（固定 8801~8806、每次新开）保留为回归用例；
+P1 的 `ARMY_*` 是新的持久军团路径。`e2e/p0.ps1` 继续守护 P0 回路，
+`e2e/p1.ps1` 守护 P1 回路，两者互不替代。

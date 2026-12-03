@@ -1,0 +1,219 @@
+// P1 world army plan: role-owned sources, march targets, arrival facts.
+//
+// Route 2 (docs/07): worldsim owns positions and routes, campaign owns the
+// role -> source mapping. Every player army is projected into worldsim through
+// battle_orch `BattleOrchSpawn` (camp 0); garrisons are camp 1. Pure functions
+// only: Node unit tests can run this file directly.
+import type { SpawnUnit } from "./battle_core";
+
+export interface Point {
+    x: number;
+    y: number;
+}
+
+export interface WorldEvent {
+    type: string;
+    source: number;
+    x: number;
+    y: number;
+    seq: number;
+}
+
+/** Player and garrison rosters are both 3 units (P0.5 3v3 convention). */
+export const ARMY_UNITS = 3;
+/** Sources 8801~8806 stay reserved for the P0.4/P0.5 fixed 6v6 demo. */
+export const PLAYER_SOURCE_BASE = 900000;
+export const GARRISON_SOURCE_BASE = 800000;
+/** Stride leaves room for slot 1..3 without colliding across roles/stages. */
+export const SOURCE_STRIDE = 4;
+export const WORLD_SIZE = 4000;
+/** worldsim `--contact-radius` default used by the P1 stack. */
+export const CONTACT_RADIUS = 10;
+
+const PLAYER_FORMATION: number[][] = [
+    [8, 12],
+    [8, 18],
+    [9, 22],
+];
+const GARRISON_FORMATION: number[][] = [
+    [24, 12],
+    [24, 18],
+    [23, 22],
+];
+
+/** Deterministic per-role sources: 900000 + role*4 + slot (slot 1..3). */
+export function PlayerArmySources(role: number): number[] {
+    if (!isInt(role) || role <= 0) {
+        return [];
+    }
+    const out: number[] = [];
+    for (let i = 0; i < ARMY_UNITS; i++) {
+        out.push(PLAYER_SOURCE_BASE + role * SOURCE_STRIDE + i + 1);
+    }
+    return out;
+}
+
+/** Deterministic per-stage garrison sources: 800000 + stage*4 + slot. */
+export function GarrisonSources(stage: number): number[] {
+    if (!isInt(stage) || stage <= 0) {
+        return [];
+    }
+    const out: number[] = [];
+    for (let i = 0; i < ARMY_UNITS; i++) {
+        out.push(GARRISON_SOURCE_BASE + stage * SOURCE_STRIDE + i + 1);
+    }
+    return out;
+}
+
+/** Player army spawn plan (camp 0); world x/y is the army home anchor. */
+export function ArmySpawnPlan(role: number, home: Point): SpawnUnit[] {
+    return BuildSpawnPlan(PlayerArmySources(role), 0, 1, home, PLAYER_FORMATION);
+}
+
+/** Garrison spawn plan (camp 1); unit ids 4..6 mirror the P0.5 enemy roster. */
+export function GarrisonSpawnPlan(stage: number, pos: Point): SpawnUnit[] {
+    return BuildSpawnPlan(GarrisonSources(stage), 1, 4, pos, GARRISON_FORMATION);
+}
+
+/** March destination validation: integer, inside the 4000x4000 world. */
+export function ValidateMarch(to: Point): string {
+    if (to === undefined || to === null) {
+        return "bad_point";
+    }
+    if (!isInt(to.x) || !isInt(to.y)) {
+        return "bad_point";
+    }
+    if (to.x < 0 || to.x > WORLD_SIZE || to.y < 0 || to.y > WORLD_SIZE) {
+        return "out_of_range";
+    }
+    return "";
+}
+
+/**
+ * One worldsim request id per unit. worldsim requires a unique request_id per
+ * call (idempotent replay only for the same payload), so the slot is appended.
+ */
+export function MarchRequestIDs(requestID: string, sources: number[]): string[] {
+    const out: string[] = [];
+    for (let i = 0; i < sources.length; i++) {
+        out.push(requestID + "." + (i + 1));
+    }
+    return out;
+}
+
+/**
+ * Keep the 3-unit formation while marching: the k-th unit aims at `to` shifted
+ * down by 40 world units, so the army does not collapse onto one point.
+ */
+export function MarchTargets(to: Point, count: number): Point[] {
+    const out: Point[] = [];
+    for (let i = 0; i < count; i++) {
+        out.push({ x: to.x, y: to.y + i * 40 });
+    }
+    return out;
+}
+
+/** Parse one worldsim `WorldSimEvents` entry; unknown shapes return undefined. */
+export function ParseWorldEvent(e: any): WorldEvent | undefined {
+    if (e === undefined || e === null || typeof e.type !== "string") {
+        return undefined;
+    }
+    const source = typeof e.source_index === "number" ? e.source_index : 0;
+    if (source <= 0) {
+        return undefined;
+    }
+    return {
+        type: e.type,
+        source: source,
+        x: typeof e.x === "number" ? e.x : 0,
+        y: typeof e.y === "number" ? e.y : 0,
+        seq: typeof e.seq === "number" ? e.seq : 0,
+    };
+}
+
+/** Sources with a `unit_arrived` fact, in event order, de-duplicated. */
+export function ArrivedSources(events: any[], sources: number[]): number[] {
+    const out: number[] = [];
+    for (let i = 0; i < events.length; i++) {
+        const ev = ParseWorldEvent(events[i]);
+        if (ev === undefined || ev.type !== "unit_arrived") {
+            continue;
+        }
+        if (!contains(sources, ev.source) || contains(out, ev.source)) {
+            continue;
+        }
+        out.push(ev.source);
+    }
+    return out;
+}
+
+/** True when every army source has reported arrival. */
+export function AllArrived(events: any[], sources: number[]): boolean {
+    return sources.length > 0 && ArrivedSources(events, sources).length === sources.length;
+}
+
+/** Euclidean contact test (worldsim compares squared distance). */
+export function InContact(pos: Point, target: Point, radius: number): boolean {
+    const dx = pos.x - target.x;
+    const dy = pos.y - target.y;
+    return dx * dx + dy * dy <= radius * radius;
+}
+
+/** 6 sources (3 + 3) sorted ascending; battle_orch sorts pairs itself. */
+export function EngageSources(role: number, stage: number): number[] {
+    const out: number[] = [];
+    const player = PlayerArmySources(role);
+    const garrison = GarrisonSources(stage);
+    for (let i = 0; i < player.length; i++) {
+        out.push(player[i]);
+    }
+    for (let i = 0; i < garrison.length; i++) {
+        out.push(garrison[i]);
+    }
+    for (let i = 1; i < out.length; i++) {
+        const v = out[i];
+        let j = i - 1;
+        while (j >= 0 && out[j] > v) {
+            out[j + 1] = out[j];
+            j--;
+        }
+        out[j + 1] = v;
+    }
+    return out;
+}
+
+function BuildSpawnPlan(
+    sources: number[],
+    camp: number,
+    firstUnitID: number,
+    anchor: Point,
+    formation: number[][],
+): SpawnUnit[] {
+    const out: SpawnUnit[] = [];
+    for (let i = 0; i < sources.length; i++) {
+        out.push({
+            source: sources[i],
+            camp: camp,
+            unitId: firstUnitID + i,
+            x: anchor.x,
+            y: anchor.y + i * 40,
+            gx: formation[i][0],
+            gy: formation[i][1],
+            hp: 100,
+        });
+    }
+    return out;
+}
+
+function contains(list: number[], value: number): boolean {
+    for (let i = 0; i < list.length; i++) {
+        if (list[i] === value) {
+            return true;
+        }
+    }
+    return false;
+}
+
+function isInt(v: number): boolean {
+    return typeof v === "number" && v === Math.floor(v);
+}

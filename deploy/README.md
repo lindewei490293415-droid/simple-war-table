@@ -19,7 +19,7 @@ simple-server 底座（engine/skynet + logic/lua + config）
 | stream | 20035 |
 | battle-service | 50051（gRPC）/ 50052（ops） |
 | worldsim | 50060（line）/ 50061（RPC） |
-| gateway | 50062（ctrl）/ 50063（stream） |
+| gateway | 20035（stream，登录路径）/ 50062（ctrl；P0.4 无登录链路用 50063） |
 | battle_orch | 20037（gRPC）/ 21037（debug） |
 | BFF | 18080（dev；8080 被 IDE 占用） |
 
@@ -50,9 +50,38 @@ cd ..
 P0.2 联调还要求：容器内 gate（20031）+ 20031 SSH 隧道 + 宿主机 gateway
 （`--world-synth`，20035）；完整命令见 `bridge/README.md` 的“本地联调”。
 
+## P1 世界接线（路线 2，2026-12-03）
+
+世界权威在 worldsim；gateway 只读 `--world-data` 快照。所有 Lua/Go 服务放容器，
+宿主机只跑 BFF + 隧道（20031 / 20035 / 21038）。
+
+```bash
+# 容器内
+/app/simple-battle-go/bin/worldsim \
+  --init /app/simple-server/p1/world.initial.json \
+  --out  /app/simple-server/p1/world.live.json \
+  --state /app/simple-server/p1/world.state.json \
+  --tick 100ms --npc-speed 100 --contact-radius 10 \
+  --ctrl-listen 127.0.0.1:50060 --rpc-listen 127.0.0.1:50061
+
+/app/simple-battle-go/bin/gateway \
+  --listen 127.0.0.1:20035 \
+  --secret ss-local-dev-4f8c1e2a --battle-secret ss-local-dev-4f8c1e2a \
+  --battle-addr 127.0.0.1:50051 --ctrl-listen 127.0.0.1:50062 \
+  --world-data /app/simple-server/p1/world.live.json --world-reload 1s \
+  --world-battles=false --role-units=false
+```
+
+- `--role-units=false` 依赖上游 U1（`simple-battle-go` 新增开关）；未合入前先不传。
+- `--world-battles=false`：worldsim 已持有战场行，gateway 不重复投影。
+- `battle_orch_auto_encounter=0`（C1）：P1 的 6v6 由 campaign 显式触发（D20）。
+- 世界初始表 `p1/world.initial.json` 由本仓 `deploy/world/` 提供（P1.0）。
+- 完整设计/判据见 `docs/07-p1-wartable.md`。
+
 ## 待实现
 
-1. P0.4：battle-service / worldsim / gateway / battle_orch 全栈编排与 6v6。
+1. P1.0：`deploy/world/p1.initial.json` + 全栈启动脚本（worldsim/gateway/battle-service/battle_orch）。
+2. P1.2：上游 `BattleOrchDeploy`（阵型更新）与 `battle_orch_auto_encounter=0` 的配置落地。
 
 ## 纪律
 

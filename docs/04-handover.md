@@ -3,6 +3,7 @@
 > 新会话请先读完本文，再读 [02-repo-and-build.md](02-repo-and-build.md) 与
 > [05-decisions.md](05-decisions.md)。本仓已有 **P0.1~P0.6 完整回路**（overlay、world 流、
 > battle3d 回放、真实 6v6、布阵/结算、一键 e2e），其余能力仍在 `upstream/`。
+> **P1 已拍板路线 2**（worldsim 世界权威），设计见 [07-p1-wartable.md](07-p1-wartable.md)。
 
 ## 1. 本轮做了什么
 
@@ -55,15 +56,23 @@
      scenario/units/frames/`checkRendered`/末帧可渲染/资源 4xx；
    - 实测 900036（负/103 帧）与 900037（胜/113 帧，脚本冷启动 BFF）均 PASS，
      截图 `build/e2e/9000xx.png`，汇总 `build/e2e/last.json`。
+10. P1 路线 2 拍板（2026-12-03）：
+   - 世界权威 = worldsim；campaign 用 `BattleOrchSpawn` 投影军团，行军走 `WorldSimMove`；
+     gateway 只读 `--world-data` 快照；
+   - 遭遇由 campaign 显式触发 6v6（`auto_encounter=0`）；阵型用上游 `BattleOrchDeploy`；
+   - 设计/接口/判据/任务拆解见 [07-p1-wartable.md](07-p1-wartable.md)；
+   - 纯逻辑 `game/ts/src/core/army_core.ts` + 8 个单测已落（`node --test` 16/16，
+     overlay 212 Lua）。
 
 ## 2. 当前状态
 
 | 项 | 状态 |
 |---|---|
 | 运行代码 | **P0.1~P0.6 完整回路**（campaign/布阵/结算/e2e + world 流 + battle3d） |
-| 设计/交接文档 | 完成（本目录） |
+| P1 | **路线 2 已拍板**（worldsim 权威）；`army_core` + 设计已落，P1.0~P1.4 待做 |
+| 设计/交接文档 | 完成（本目录 + `07-p1-wartable.md`） |
 | 上游 submodule | 已钉（见 `versions.json` / `git submodule status`） |
-| overlay 构建脚本 | 已实现 `build.ps1`（全量 211 Lua；tslua `7.1.0+da9ae99`） |
+| overlay 构建脚本 | 已实现 `build.ps1`（全量 212 Lua；tslua `7.1.0+da9ae99`） |
 | BFF / Web | 登录/world、回放、6v6、布阵/发奖、e2e 均已实现；章节/成长未开始 |
 
 ## 3. 上游 pin（2026-12-01）
@@ -100,7 +109,16 @@
    - `powershell -NoProfile -File e2e\p0.ps1` 一键跑「布阵 → 开战 → 播放 → 领奖」；
    - 自动起 campaign/隧道/BFF，输出 `[WT-E2E] PASS ...` 与 `build/e2e/<bid>.png`；
    - 无浏览器时 `-SkipBrowser` 或自动 SKIP（不判红）。
-7. **P1 战争桌**（下一步）：3D 沙盘 + worldsim 行军 + 遭遇触发战斗 + 回桌。
+7. **P1 战争桌**（下一步，路线 2）：
+   - P1.0 世界接线：`deploy/world/p1.initial.json`、worldsim `--out` → gateway
+     `--world-data --world-reload`、gateway `--role-units=false`（上游 U1）、全栈启动脚本；
+   - P1.1 军团/行军：campaign `ARMY_ENSURE/MARCH/EVENTS` + `campaign_profiles.army`；
+     BFF `/api/army`、`/api/march`、`/api/army/events`；
+   - P1.2 到达/6v6：上游 `BattleOrchDeploy`（U2）、campaign `ARMY_ENGAGE`、
+     BFF `/api/engage`、`battle_orch_auto_encounter=0`（C1）；
+   - P1.3 3D 战争桌：Three.js 沙盘 + 点选/下令 + world WS；
+   - P1.4 `e2e/p1.ps1` 一键回路。
+   - 细节/判据/跨仓任务见 [07-p1-wartable.md](07-p1-wartable.md)。
 
 ## 5. 环境
 
@@ -110,8 +128,13 @@
   `F:\workspace\github\simple-server\toolchains\tslua\tslua-go.exe`（`7.1.0+da9ae99`）。
   `build.ps1` 自动探测，也可用 `-Toolchain` / `TSLUA_GO` 指定。
 - 端口（参考）：gate 20031、stream 20035、battle 50051/ops 50052、
-  worldsim 50060/50061、gateway 50062/50063、battle_orch 20037/21037、
+  worldsim 50060（line）/50061（RPC）、gateway 20035（stream）/50062（ctrl；
+  P0.4 无登录链路用 50063）、battle_orch 20037/21037、campaign 21038、
   BFF 18080（dev；8080 被 IDE 占用）。
+- **P1 栈拓扑**：Lua/Go 服务全在容器 `gsvip`（worldsim 与 gateway 同容器，共享
+  `/app/simple-server/p1/world.live.json`）；宿主机只跑 BFF + 三条 SSH 隧道
+  （20031 / 20035 / 21038）。worldsim→gateway 的 `--world-data --world-reload 1s`
+  是 P1 的世界流来源。
 - 数据库：Mongo/Redis/etcd 按上游 `config/*.ini`；演示可复用现有实例。
 - 容器：`/app/simple-server` 是运行时底座；`logic/lua/game` 初始不存在，由 `deploy/dev.ps1` 同步。
 - P0.2 联调：gate 容器 `launcher/gate` + 20031 SSH 隧道 + 宿主机 gateway `--world-synth`；
@@ -205,7 +228,7 @@ powershell -NoProfile -File e2e\p0.ps1 -KeepServices     # 保留脚本起 BFF/�
 
 | 风险 | 说明 | 处理 |
 |---|---|---|
-| overlay 真实编译 | 已通过 P0.1 全量编译（211 Lua）；新增依赖仍需全量编译 | 每次改动跑 `build.ps1` |
+| overlay 真实编译 | 已通过 P0.1 全量编译（现 212 Lua）；新增依赖仍需全量编译 | 每次改动跑 `build.ps1` |
 | Go internal | 公共包已就绪（`cc36dfb`），BFF 已接入 gate/world 流 | 后续 battle/profile 复用（D4/D14） |
 | battle_orch 多单位 | 已扩 N 单位（`dda65dd`）并在 6v6 实跑验证；`rec.units` 按 camp/source 排序 | 20v20/101 单位未验；改多单位先查上游排序契约 |
 | battle-service 二进制 | 容器旧二进制没有 `-replay-dir`，会静默不落 `.skrp` | 用 `simple-battle-go` 重编 `GOOS=linux` 并替换（本批已做，备份 `battle-service.pre_p04`） |
@@ -216,7 +239,11 @@ powershell -NoProfile -File e2e\p0.ps1 -KeepServices     # 保留脚本起 BFF/�
 | 发奖幂等 | 以 `campaign_profiles.claims[battleId]` 为键；单 campaign 实例 | 多实例前改成 `FindOneAndUpdate` 原子发奖 |
 | 档案增长 | `requests/claims` 无上限（每场一条） | P3 滚动归档；P0 量级无影响 |
 | gate 在容器 | 20031 未映射到宿主机 | 本地 SSH 隧道（见 §5 / `bridge/README.md`） |
-| 世界权威 | worldsim 位置、battle_orch 战斗态 | 按 01 §2 分工，不合并 |
+| 世界权威 | worldsim 位置、battle_orch 战斗态 | 按 01 §2 分工，不合并（D19） |
+| P1 gateway 自带军团 | 登录会建 2 个 role 军团，与 campaign 投影重复 | 上游 U1 `--role-units=false`（P1.0） |
+| P1 阵型更新 | `BattleOrchSpawn` 幂等，不能改 `gx/gy` | 上游 U2 `BattleOrchDeploy`（P1.2） |
+| P1 自动遭遇 | `auto_encounter=1` 只打 1v1，会抢在布阵前 | C1 置 0（P1.2，D20） |
+| P1 快照延迟 | worldsim `--out` 1s 级 | P1 可接受；P2 换实时尾部 |
 | Fyne 尺寸 | 4000×3000 vs 4000×4000 | 本仓主客户端是 Web；Fyne 仅调试 |
 | 两条 CI | 能力仓/产品仓 | 产品 e2e 是唯一可信验收 |
 
@@ -226,7 +253,8 @@ powershell -NoProfile -File e2e\p0.ps1 -KeepServices     # 保留脚本起 BFF/�
 - **P0.3 注入**：已实现（`bridge/` 动态生成 `server_replay_data.js`，D15）。
 - **6v6**：已拍板 P0 先常规 6v6；20v20/101 单位后置（battle3d 已验证 101）。
 - **布阵交互**：P0.5 先点选/互换 + 随机（`web/lineup.html`）；拖放/英雄池/克制提示后置。
-- 战争桌是**节点式战役沙盘**还是**连续 3D 地形**？（建议先节点式，可读性更好）
+- **战争桌世界模型**：已拍板路线 2（D19）——连续世界坐标（worldsim 4000×4000），
+  3D 表现先程序化低模；节点式不再作为 P1 前提。
 - 战斗实时是**必须**还是 P0 先离线回放？
 - 产品是否公开仓库/是否加 License？
 

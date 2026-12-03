@@ -59,6 +59,10 @@ BFF → 浏览器（WS：world 快照/增量/通知）
 worldsim 事件（unit_arrived / 接触）→ campaign_srv → battle_orch `BattleOrchStart`
 ```
 
+> P1 路线 2（D19）已拍板：campaign 用 `BattleOrchSpawn` 把军团投影到 worldsim，
+> gateway 只读 worldsim `--out` 快照；实现/接口/判据见
+> [07-p1-wartable.md](07-p1-wartable.md)。
+
 ### 3.3 战斗
 
 ```text

@@ -145,3 +145,34 @@
 - **替代**：异步任务 + `GET /api/battle/result`（更正规，P1 可演进）；把等待改成无限
   （HTTP 连接不可控）。
 - **状态**：accepted（2026-12-02）；P0.5 修复已实现（900038 误报、900041 同阵型 20.3s 成功）。
+
+## D19 · P1 世界权威 = worldsim（路线 2）
+
+- **决策**：玩家军团由 campaign 通过 `BattleOrchSpawn` 投影到 worldsim；位置/路线/到达事实
+  以 worldsim 为准；gateway 只读 worldsim `--out` 快照（`--world-data --world-reload`），
+  不模拟世界。行军走 `WorldSimMove`。
+- **理由**：与 01 §2 的权威划分一致；worldsim 已有 state/WAL/A*/接触事实；
+  gateway `--world-data` 已在 P0.4 实跑（`/tmp/borch/world.json` + reload）。
+- **替代**：gateway `--world-synth` + 自带玩家军团（路线 1，否：世界真相在 gateway，
+  与 battle_orch 的 `world_units` 脱节）。
+- **代价**：多一条 campaign→worldsim 通道；快照 1s 级延迟；gateway 自带军团要关闭（U1）。
+- **状态**：accepted（2026-12-03，用户拍板路线 2）；设计见 `07-p1-wartable.md`。
+
+## D20 · P1 遭遇由 campaign 显式触发 6v6
+
+- **决策**：到达据点后由 campaign `ARMY_ENGAGE` 先 `BattleOrchDeploy` 再
+  `BattleOrchStart` 6 个 source；`battle_orch_auto_encounter=0`。
+- **理由**：自动遭遇只支持 **1v1**（`StartBattle([a,b])`），会抢在 9×9 布阵前开战；
+  6v6 必须走 N source 入口。
+- **替代**：`auto_encounter=1` + 1v1 遭遇（放弃布阵，否）；contact 后 campaign 再补
+  6v6（双开，否）。
+- **状态**：accepted（2026-12-03）；配置落地（C1）在 P1.2。
+
+## D21 · 阵型用上游 `BattleOrchDeploy` 更新
+
+- **决策**：上游 `simple-server` 新增 `BattleOrchDeploy`（按 source 列表更新 idle 单位的
+  `gx/gy`，幂等）；产品不直接写 `world_units`。
+- **理由**：`BattleOrchSpawn` 以 `request_id` 幂等，不能改阵型；直接写库会绕过
+  battle_orch 权威，状态机可能覆盖。
+- **替代**：每场重新 spawn（source 泄漏/世界单位增长）；阵型固定（失去 9×9，否）。
+- **状态**：accepted（2026-12-03）；上游任务 U2（P1.2）。
