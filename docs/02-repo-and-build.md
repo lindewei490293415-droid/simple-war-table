@@ -113,8 +113,9 @@ campaign `CAMPAIGN_FIGHT`（播种/开战/等战报）→ 分块取回 `.skrp` �
 
 - **登录/会话**：`POST /api/login` → gate `Login` → roleId + stream token。
 - **世界流**：`GET /api/world/stream`（WS）→ gateway `world` 流（AOI/续传/通知）。
-- **游戏指令**：`GET /api/army`、`POST /api/march`、`GET /api/army/events`（P1.1）、
-  `POST /api/battle/start`、`POST /api/claim`、`GET /api/profile` → campaign_srv。
+- **游戏指令**：`GET /api/army`、`POST /api/march`、`GET /api/army/events`、
+  `POST /api/engage`（P1.1/P1.2）、`POST /api/battle/start`、`POST /api/claim`、
+  `GET /api/profile` → campaign_srv。
 - **战斗数据**：`GET /api/battle/:id/stream`（WS）→ SKRP2 尾部（推荐）或 gateway
   `battle:<id>`；同时提供 `GET /api/battle/:id/meta`。
 - **静态资源**：`/` → `web/`；`/art/**` → 上游 `simple-art` 资产。

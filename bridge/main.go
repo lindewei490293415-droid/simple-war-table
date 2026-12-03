@@ -78,6 +78,7 @@ func main() {
 	mux.HandleFunc("/api/army", a.handleArmy)
 	mux.HandleFunc("/api/march", a.handleMarch)
 	mux.HandleFunc("/api/army/events", a.handleArmyEvents)
+	mux.HandleFunc("/api/engage", a.handleEngage)
 	mux.HandleFunc("/", a.handleRoot)
 
 	srv := &http.Server{

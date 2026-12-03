@@ -87,11 +87,27 @@ powershell -NoProfile -File deploy\p1.ps1 -Action army     # ENSURE -> MARCH -> 
   events seq 8/9/10 全部 `unit_arrived`；同 rid `replayed=true`；
   不同 rid 行军返回 `ERR|army_busy`。
 
+## P1.2 到达/6v6（已完成 2026-12-03）
+
+- 上游：`simple-server 0b8c281`（`BattleOrchDeploy`）、`simple-battle-go 9040a71`
+  （worldsim 台账规范化，修 cjson 键序 `request_conflict`）。
+- `p1.ps1 -Action battle`：同步 `battle_orch` Lua → 备份并置
+  `battle_orch_auto_encounter=0` → 起 battle-service/battle_orch。
+- gateway 带 `--battle-addr 127.0.0.1:50051 --battle-secret ...`（`Start-Gateway` 已带），
+  否则 `StreamAddBattle` unsupported。
+- campaign `ARMY_ENGAGE`：到达校验（pos 距据点 ≤100）→ `Deploy` 6 格 →
+  `BattleOrchStart` 6 source → 等战报；claim 后军团回 idle、据点按胜负 `defeated`。
+- BFF `POST /api/engage {role,request_id,stage,lineup[3]}`；复用 `attachReplay`。
+- 实测：900044~900048 五场（frames 96~183）；同 rid `replayed=true`、`claimed=true`；
+  首胜 900048（`1,0,2;2,4,2;3,8,2`，183 帧）守军 `defeated=true`；
+  再 engage 返回 `garrison_defeated`。
+- 若 BFF 报 `replay_error`，用 `-node <绝对路径>` 启动（PATH 里的 node 可能是 shim）。
+
 ## 待实现
 
-1. P1.2：上游 `BattleOrchDeploy`（U2）、campaign `ARMY_ENGAGE`、BFF `/api/engage`、
-   `battle_orch_auto_encounter=0`（C1）。
-2. P1.3：Three.js 战争桌；P1.4：`e2e/p1.ps1`。
+1. P1.3：Three.js 战争桌（点军团 → 点目的地 → WS 位置 → 到达出布阵入口）。
+2. P1.4：`e2e/p1.ps1` 一键回路。
+3. P3：守军/玩家数值与阵容调参（当前 4/5/6 强于 1/2/3，col2 rows 0/4/8 可胜）。
 
 ## 纪律
 

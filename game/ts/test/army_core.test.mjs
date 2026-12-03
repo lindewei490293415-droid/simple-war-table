@@ -9,16 +9,19 @@ import {
     ArrivedSources,
     CONTACT_RADIUS,
     ContainsSource,
+    DeployPayload,
     EngageSources,
     GarrisonSpawnPlan,
     GarrisonSources,
     InContact,
+    LineupDeploy,
     MarchRequestIDs,
     MarchTargets,
     ParseWorldEvent,
     PlayerArmySources,
     SourceAt,
     SourceCount,
+    SourcePayload,
     StageAnchor,
     ValidateMarch,
 } from "../src/core/army_core.ts";
@@ -48,7 +51,7 @@ test("spawn：玩家 camp 0 / 单位 1~3，守军 camp 1 / 单位 4~6，锚点�
     assert.equal(garrison.length, 3);
     assert.deepEqual(garrison.map((u) => u.camp), [1, 1, 1]);
     assert.deepEqual(garrison.map((u) => u.unitId), [4, 5, 6]);
-    assert.deepEqual([garrison[0].gx, garrison[0].gy], [24, 12]);
+    assert.deepEqual([garrison[0].gx, garrison[0].gy], [19, 7]);
 });
 
 test("stage anchors：1~3 与 P1 世界城市对齐，越界返回 undefined", () => {
@@ -135,4 +138,22 @@ test("engage：6 个 source 升序，两个阵营各 3 个", () => {
     assert.deepEqual([...camps].sort(), [0, 1]);
     for (const u of army) assert.ok(sources.includes(u.source));
     for (const u of garrison) assert.ok(sources.includes(u.source));
+});
+
+test("deploy：9×9 阵型映射到玩家 source 的 gx/gy", () => {
+    const lineup = [
+        { unitId: 1, row: 4, col: 1 },
+        { unitId: 2, row: 2, col: 2 },
+        { unitId: 3, row: 6, col: 2 },
+    ];
+    const cells = LineupDeploy(26045, lineup);
+    assert.deepEqual(cells, [
+        { source: 1004181, gx: 4, gy: 13 },
+        { source: 1004182, gx: 7, gy: 7 },
+        { source: 1004183, gx: 7, gy: 19 },
+    ]);
+    assert.equal(DeployPayload(cells), "1004181|4|13|1004182|7|7|1004183|7|19");
+    assert.equal(SourcePayload([11, 12, 13]), "11|12|13");
+    assert.equal(SourcePayload(EngageSources(26045, 1)), "800005|800006|800007|1004181|1004182|1004183");
+    assert.deepEqual(LineupDeploy(0, lineup), []);
 });

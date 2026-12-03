@@ -26,13 +26,18 @@ import {
     ArmySpawnPlan,
     ArrivedList,
     ContainsSource,
+    DeployPayload,
+    EngageSources,
     GarrisonSpawnPlan,
     GarrisonSources,
+    InContact,
+    LineupDeploy,
     MarchRequestIDs,
     MarchTargets,
     PlayerArmySources,
     SourceAt,
     SourceCount,
+    SourcePayload,
     StageAnchor,
     ValidateMarch,
 } from "game/core/army_core";
@@ -142,6 +147,9 @@ class CampaignApp extends ServiceApp {
         });
         RegDebugCmd("ARMY_EVENTS", (arg: string): void => {
             skynet.retpack(this.OnArmyEvents(arg !== undefined ? arg : ""));
+        });
+        RegDebugCmd("ARMY_ENGAGE", (arg: string): void => {
+            skynet.retpack(this.OnArmyEngage(arg !== undefined ? arg : ""));
         });
         RegDebugCmd("ARMY_RESET", (arg: string): void => {
             skynet.retpack(this.OnArmyReset(arg !== undefined ? arg : ""));
@@ -305,6 +313,7 @@ class CampaignApp extends ServiceApp {
             frames: summary.frames,
             units: summary.units,
         };
+        this.SettleAfterClaim(profile, bid, summary);
         if (!this.SaveProfile(profile)) {
             return "ERR|profile_save_failed";
         }
@@ -638,6 +647,116 @@ class CampaignApp extends ServiceApp {
         return this.EventsJson(army, out, last, false);
     }
 
+    /**
+     * ARMY_ENGAGE <role>|<rid>|<stage>|<lineup>：
+     * Deploy 阵型 → BattleOrchStart 6 source → 等战报；同 rid 幂等。
+     */
+    private OnArmyEngage(arg: string): string {
+        const parts = arg.split("|");
+        if (parts.length < 4) {
+            return "ERR|usage_role|request_id|stage|lineup";
+        }
+        const role = ToInt(parts[0]);
+        const rid = parts[1];
+        const stage = ToInt(parts[2]);
+        if (role <= 0) {
+            return "ERR|bad_role";
+        }
+        if (!ValidateRequestId(rid)) {
+            return "ERR|bad_request_id";
+        }
+        if (StageAnchor(stage) === undefined) {
+            return "ERR|bad_stage";
+        }
+        const lineup = ParseLineup(parts[3]);
+        if (lineup === undefined) {
+            return "ERR|bad_lineup";
+        }
+        const lineupErr = ValidateLineup(lineup);
+        if (lineupErr !== "") {
+            return "ERR|lineup_" + lineupErr;
+        }
+        if (this.mongo === undefined) {
+            return "ERR|mongo_unavailable";
+        }
+        const profile = this.LoadProfile(role);
+        // Replay first: a retry of the same rid must return the settled report
+        // even though the army is still marked battle until claim.
+        const known = profile.requests[rid];
+        if (known !== undefined) {
+            const bid = typeof known === "number" ? known : 0;
+            const doc = bid > 0 ? this.FindReport(bid) : undefined;
+            if (doc !== undefined) {
+                return this.FightJson(profile, bid, SummarizeReport(doc), true);
+            }
+            return "ERR|duplicate_request_pending:" + bid;
+        }
+        const army = profile.army;
+        if (army === undefined || army === null || SourceCount(army.sources) === 0) {
+            return "ERR|army_not_ready";
+        }
+        if (army.status === "marching") {
+            return "ERR|army_marching";
+        }
+        if (army.status === "battle") {
+            return "ERR|army_busy";
+        }
+        const garrison = profile.garrisons["" + stage];
+        if (garrison === undefined || garrison === null || garrison.sources === undefined) {
+            return "ERR|garrison_not_ready";
+        }
+        if (garrison.defeated === true) {
+            return "ERR|garrison_defeated";
+        }
+        if (NumOf(garrison.battle_id, 0) > 0) {
+            return "ERR|garrison_busy";
+        }
+        if (army.pos === undefined || garrison.pos === undefined
+            || !InContact(army.pos, garrison.pos, 100)) {
+            return "ERR|not_at_stage";
+        }
+        const cells = LineupDeploy(role, lineup);
+        const garrisonPlan = GarrisonSpawnPlan(stage, garrison.pos);
+        for (let i = 0; i < garrisonPlan.length; i++) {
+            cells.push({
+                source: garrisonPlan[i].source,
+                gx: garrisonPlan[i].gx,
+                gy: garrisonPlan[i].gy,
+            });
+        }
+        const deployRes = this.CallBattleOrch("BattleOrchDeploy", DeployPayload(cells));
+        if (deployRes.indexOf("OK|") !== 0) {
+            return "ERR|deploy:" + deployRes;
+        }
+        const sources = EngageSources(role, stage);
+        const started = this.CallBattleOrch("BattleOrchStart", SourcePayload(sources));
+        if (started.indexOf("OK|") !== 0) {
+            return "ERR|start:" + started;
+        }
+        const startedParts = started.split("|");
+        const bid = startedParts.length > 1 ? ToInt(startedParts[1]) : 0;
+        if (bid <= 0) {
+            return "ERR|bad_battle_id:" + started;
+        }
+        this.lastBattleID = bid;
+        profile.requests[rid] = bid;
+        profile.last_battle_id = bid;
+        army.status = "battle";
+        army.battle_id = bid;
+        army.march = {};
+        garrison.battle_id = bid;
+        if (!this.SaveProfile(profile)) {
+            return "ERR|profile_save_failed";
+        }
+        log.i("army engage role=" + role + " battle=" + bid + " stage=" + stage
+            + " req=" + rid + " units=" + sources.length);
+        const doc = this.WaitReport(bid, this.resultWait);
+        if (doc === undefined) {
+            return "ERR|report_timeout:" + bid;
+        }
+        return this.FightJson(profile, bid, SummarizeReport(doc), false);
+    }
+
     /** ARMY_RESET <role>: drop army/garrison bookkeeping (does not despawn units). */
     private OnArmyReset(arg: string): string {
         const role = ToInt(arg);
@@ -682,6 +801,26 @@ class CampaignApp extends ServiceApp {
         return this.ArmyJson(profile);
     }
 
+    /** claim 成功后回桌：军团回 idle，据点按胜负标记 defeated。 */
+    private SettleAfterClaim(profile: any, bid: number, summary: ReportSummary): void {
+        const army = profile.army;
+        if (army !== undefined && army !== null && NumOf(army.battle_id, 0) === bid) {
+            army.status = "idle";
+            army.battle_id = 0;
+            army.arrived = {};
+        }
+        const garrisons = profile.garrisons;
+        if (garrisons !== undefined && garrisons !== null) {
+            for (const key in garrisons) {
+                const g = garrisons[key];
+                if (g !== undefined && g !== null && NumOf(g.battle_id, 0) === bid) {
+                    g.defeated = summary.winnerCamp === 0;
+                    g.battle_id = 0;
+                }
+            }
+        }
+    }
+
     private EnsureArmy(profile: any, role: number): string {
         const sources = PlayerArmySources(role);
         if (sources.length === 0) {
@@ -692,11 +831,10 @@ class CampaignApp extends ServiceApp {
             army = {};
             profile.army = army;
         }
-        // Re-spawn only when the army is not moving/fighting: BattleOrchSpawn
-        // rewrites world_units (status/gx/gy), which must not race a march or a
-        // battle hold. Idle re-spawn keeps a reset worldsim recoverable.
-        const status = army.status !== undefined ? "" + army.status : "";
-        if (status !== "marching" && status !== "battle") {
+        // Spawn only on first materialisation: BattleOrchSpawn is keyed by
+        // request_id=bos-<world>-<source>, so re-spawning after a march would
+        // send home coordinates and trip worldsim request_conflict.
+        if (army.sources === undefined || SourceCount(army.sources) === 0) {
             const plan = ArmySpawnPlan(role, ARMY_HOME);
             for (let i = 0; i < plan.length; i++) {
                 const res = this.CallBattleOrch("BattleOrchSpawn", SpawnPayload(plan[i]));
@@ -704,8 +842,6 @@ class CampaignApp extends ServiceApp {
                     return "ERR|spawn_" + plan[i].source + ":" + res;
                 }
             }
-        }
-        if (army.sources === undefined || SourceCount(army.sources) !== sources.length) {
             profile.army = {
                 role: role,
                 sources: sources,
@@ -719,6 +855,9 @@ class CampaignApp extends ServiceApp {
                 battle_id: 0,
             };
             return "";
+        }
+        if (SourceCount(army.sources) !== sources.length) {
+            return "ERR|army_sources_mismatch";
         }
         if (army.role === undefined) {
             army.role = role;

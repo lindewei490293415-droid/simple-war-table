@@ -122,17 +122,38 @@ function Start-Worldsim() {
 
 function Start-Gateway() {
     Step "start gateway"
-    Invoke-Ssh "cd $Remote && : > log/gateway.out && setsid -f $RemoteBin/gateway --listen 127.0.0.1:20035 --secret ss-local-dev-4f8c1e2a --battle-addr= --ctrl-listen 127.0.0.1:50062 --world-data $RemoteP1/world.live.json --world-reload 1s --world-battles=false --role-units=false > log/gateway.out 2>&1 < /dev/null; echo STARTED"
+    Invoke-Ssh "cd $Remote && : > log/gateway.out && setsid -f $RemoteBin/gateway --listen 127.0.0.1:20035 --secret ss-local-dev-4f8c1e2a --battle-addr 127.0.0.1:50051 --battle-secret ss-local-dev-4f8c1e2a --ctrl-listen 127.0.0.1:50062 --world-data $RemoteP1/world.live.json --world-reload 1s --world-battles=false --role-units=false > log/gateway.out 2>&1 < /dev/null; echo STARTED"
     Invoke-Ssh "cd $Remote && for i in 1 2 3 4 5 6 7 8 9 10 11 12 13 14 15 16 17 18 19 20; do if grep -aq 'stream gateway listening' log/gateway.out 2>/dev/null; then grep -a 'world data: file=' log/gateway.out | tail -1; grep -a 'stream gateway listening' log/gateway.out | tail -1; exit 0; fi; sleep 0.5; done; tail -40 log/gateway.out; exit 1"
 }
 
 function Start-Stack() {
+    Stop-Stack
     Ensure-Dirs
     Start-Worldsim
     Start-Gateway
 }
 
+function Sync-OrchLua() {
+    Step "sync battle_orch lua"
+    Invoke-Ssh "mkdir -p $Remote/logic/lua/service $Remote/logic/lua/framework/battle_orch"
+    Copy-ToRemote (Join-Path $Root "build/lua/service/battle_orch_srv.lua") "$Remote/logic/lua/service/battle_orch_srv.lua"
+    Copy-ToRemote (Join-Path $Root "build/lua/framework/battle_orch/battle_orch_core.lua") "$Remote/logic/lua/framework/battle_orch/battle_orch_core.lua"
+}
+
+function Set-OrchNoAutoEncounter() {
+    Step "battle_orch_auto_encounter=0"
+    Invoke-Ssh "cd $Remote && cp -n config/battle_orch.ini config/battle_orch.ini.pre_p1 2>/dev/null || true"
+    Invoke-Ssh "cd $Remote && grep -q '^battle_orch_auto_encounter = 0' config/battle_orch.ini || sed -i 's/^battle_orch_auto_encounter = 1/battle_orch_auto_encounter = 0/' config/battle_orch.ini"
+    $auto = Invoke-Ssh "grep '^battle_orch_auto_encounter' $Remote/config/battle_orch.ini | tail -1"
+    if (("" + $auto) -notmatch "= 0") { Fail "auto_encounter not disabled: $auto" }
+    Write-Host "    $auto"
+}
+
 function Start-BattleStack() {
+    Stop-BattleStack
+    Sync-OrchLua
+    Set-OrchNoAutoEncounter
+
     Step "start battle-service"
     Invoke-Ssh "cd $Remote && : > log/battle_service.out && setsid -f $RemoteBin/battle-service --listen 127.0.0.1:50051 --ops-listen 127.0.0.1:50052 --ops-token borch-local-dev-4f8c1e2a --secret ss-local-dev-4f8c1e2a --replay-dir $Remote/log/replay --config /app/simple-battle-go/configs/battle/v0.15.0 > log/battle_service.out 2>&1 < /dev/null; echo STARTED"
     Invoke-Ssh "cd $Remote && for i in 1 2 3 4 5 6 7 8 9 10 11 12 13 14 15 16 17 18 19 20; do if grep -aq 'battle service listening' log/battle_service.out 2>/dev/null; then grep -a 'battle service listening' log/battle_service.out | tail -1; exit 0; fi; sleep 0.5; done; tail -40 log/battle_service.out; exit 1"

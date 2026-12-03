@@ -79,6 +79,7 @@ cd ../..
 | 已实现 | GET | `/api/army` | P1.1 军团/守军：`?role=&stage=`（首次调用幂等投影） |
 | 已实现 | POST | `/api/march` | P1.1 行军：`{role,request_id,to:{x,y}}` → `WorldSimMove` ×3 |
 | 已实现 | GET | `/api/army/events` | P1.1 到达事实：`?role=&since=` → `events/arrived` |
+| 已实现 | POST | `/api/engage` | P1.2 布阵开战：`{role,request_id,stage,lineup[3]}` → Deploy + 6v6 + 回放 |
 | 已实现 | GET | `/` `/art/**` | 静态 Web / simple-art 资产 |
 | 计划 | POST | `/api/march` | 军团 → 目的地；幂等 `request_id` |
 | 计划 | GET | `/api/battle/:id/stream` | WS：SKRP2 尾部/网关战斗流 |
@@ -146,8 +147,21 @@ ssh -N -L 21038:127.0.0.1:21038 -p 1000 -i D:/ssh_key/id_rsa root@127.0.0.1
 - 前置：campaign 的 `worldsim_rpc_addr=127.0.0.1:50061`；battle_orch 用于
   `BattleOrchSpawn`；BFF 仍需 21038 隧道。
 
-## 下一步（P1.2）
+## P1.2 布阵开战（已完成 2026-12-03）
 
-1. 上游 `BattleOrchDeploy`（阵型）+ campaign `ARMY_ENGAGE` + BFF `/api/engage`。
-2. `battle_orch_auto_encounter=0`，避免到达时先打 1v1。
+- `POST /api/engage {role,request_id,stage,lineup[3]}` → campaign `ARMY_ENGAGE`：
+  到达校验 → `BattleOrchDeploy`（玩家 3 格 + 守军 3 格）→ `BattleOrchStart` 6 source
+  → 等战报 → 取回放并热切换（复用 `attachReplay`）。
+- 同 rid 返回 `replayed=true` + `claimed`；行军中返回 `army_marching`；
+  据点已清除返回 `garrison_defeated`；不在据点附近返回 `not_at_stage`。
+- claim 后军团回 idle、据点按胜负 `defeated`（胜=true，负=false 可再战）。
+- 实测：900044~900048 五场（frames 96~183）；首胜 900048 回放 `play units=6`。
+- 前置：battle_orch 需 `BattleOrchDeploy`（`simple-server 0b8c281`）且
+  `auto_encounter=0`；gateway 需 `--battle-addr`。
+- 提示：若 `replay_error`，用 `-node <绝对路径>` 启动 BFF。
+
+## 下一步（P1.3）
+
+1. Three.js 战争桌：点军团 → 点目的地 → world WS 位置 → 到达出布阵入口 → `/api/engage`。
+2. `e2e/p1.ps1` 一键回路（P1.4）。
 3. 正式 RPC/HTTP 替换调试控制台通道（D16 偿还项）。

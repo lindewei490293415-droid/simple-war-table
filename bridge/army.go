@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"net/http"
 	"strconv"
+	"strings"
 	"time"
 )
 
@@ -113,4 +114,60 @@ func validateMarch(req *marchRequest) error {
 		return fmt.Errorf("destination must be inside 0..4000")
 	}
 	return nil
+}
+
+type engageRequest struct {
+	Role      int          `json:"role"`
+	RequestID string       `json:"request_id"`
+	Stage     int          `json:"stage"`
+	Lineup    []lineupCell `json:"lineup"`
+}
+
+// handleEngage is the P1.2 entry: 9x9 lineup -> BattleOrchDeploy -> 6v6.
+func (a *app) handleEngage(w http.ResponseWriter, r *http.Request) {
+	if r.Method != http.MethodPost {
+		writeJSONError(w, http.StatusMethodNotAllowed, "method", "POST only")
+		return
+	}
+	var req engageRequest
+	decoder := json.NewDecoder(http.MaxBytesReader(w, r.Body, 1<<16))
+	decoder.DisallowUnknownFields()
+	if err := decoder.Decode(&req); err != nil {
+		writeJSONError(w, http.StatusBadRequest, "bad_json", err.Error())
+		return
+	}
+	if req.Stage < 1 || req.Stage > 3 {
+		writeJSONError(w, http.StatusBadRequest, "bad_request", "stage must be 1..3")
+		return
+	}
+	startReq := battleStartRequest{Role: req.Role, RequestID: req.RequestID, Lineup: req.Lineup}
+	if err := validateStart(&startReq); err != nil {
+		writeJSONError(w, http.StatusBadRequest, "bad_request", err.Error())
+		return
+	}
+	cmd := "ARMY_ENGAGE " + strconv.Itoa(req.Role) + "|" + req.RequestID + "|" +
+		strconv.Itoa(req.Stage) + "|" + lineupText(req.Lineup)
+
+	a.battleMu.Lock()
+	defer a.battleMu.Unlock()
+	out, err := a.campaign.Call(cmd, 90*time.Second)
+	if err != nil {
+		writeJSONError(w, http.StatusBadGateway, "campaign", err.Error())
+		return
+	}
+	if strings.HasPrefix(out, "ERR|") {
+		writeCampaignFailure(w, strings.TrimPrefix(out, "ERR|"))
+		return
+	}
+	var resp battleStartResponse
+	if err := json.Unmarshal([]byte(strings.ReplaceAll(out, "\n", "")), &resp); err != nil {
+		writeJSONError(w, http.StatusBadGateway, "campaign_json", err.Error())
+		return
+	}
+	if resp.BattleID <= 0 || !resp.Ok {
+		writeJSONError(w, http.StatusBadGateway, "campaign_result", "missing battle id")
+		return
+	}
+	a.attachReplay(&resp)
+	writeJSON(w, resp)
 }

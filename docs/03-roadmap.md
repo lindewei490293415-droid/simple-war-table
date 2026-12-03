@@ -38,7 +38,7 @@
 |---|---|---|
 | P1.0 世界接线（已完成 2026-12-03） | `deploy/world/p1.initial.json`；`deploy/p1.ps1`；worldsim `--out` → gateway `--world-data --world-reload`；gateway `--role-units=false`（U1 `7e50be1`） | 实测 worldsim 9 → gateway `entities=9`；活体 spawn → `entities=10`；`role_units=false`；快照 md5 连续变化 |
 | P1.1 军团/行军（已完成 2026-12-03） | campaign 持久军团（`ARMY_ENSURE/MARCH/EVENTS`）+ `campaign_profiles.army`；BFF `/api/army`、`/api/march`、`/api/army/events` | `p1.ps1 -Action army` PASS：3 source 到达 (2200,2200)、`replayed=true`、`army_busy` |
-| P1.2 到达/6v6 | 上游 `BattleOrchDeploy`（U2）；campaign `ARMY_ENGAGE`；BFF `/api/engage`；`battle_orch_auto_encounter=0`（C1） | 6 单位/2 阵营/frames>0；重复 engage 返回原 battle |
+| P1.2 到达/6v6（已完成 2026-12-03） | 上游 `BattleOrchDeploy`（U2 `0b8c281`）；campaign `ARMY_ENGAGE`；BFF `/api/engage`；`battle_orch_auto_encounter=0`（C1） | 900044~900048 五场 6v6；同 rid `replayed=true`；首胜 900048 守军 `defeated=true`；`p1.ps1 -Action army` 回归 PASS |
 | P1.3 3D 战争桌 | Three.js 沙盘（城市/据点/军团/相机/点选/下令）+ world WS | 点军团→点目的地→位置连续变化；console 零错误 |
 | P1.4 e2e | `e2e/p1.ps1`：行军→到达→布阵→6v6→battle3d→领奖→回桌 | `[WT-P1] PASS` + 截图 |
 

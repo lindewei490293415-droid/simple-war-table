@@ -4,7 +4,7 @@
 // role -> source mapping. Every player army is projected into worldsim through
 // battle_orch `BattleOrchSpawn` (camp 0); garrisons are camp 1. Pure functions
 // only: Node unit tests can run this file directly.
-import type { SpawnUnit } from "./battle_core";
+import type { LineupUnit, SpawnUnit } from "./battle_core";
 
 export interface Point {
     x: number;
@@ -36,9 +36,9 @@ const PLAYER_FORMATION: number[][] = [
     [9, 22],
 ];
 const GARRISON_FORMATION: number[][] = [
-    [24, 12],
-    [24, 18],
-    [23, 22],
+    [19, 7],
+    [19, 13],
+    [19, 19],
 ];
 
 /** P1 stage anchors: keep in sync with deploy/world/p1.initial.json cities. */
@@ -240,6 +240,50 @@ export function ArrivedList(sources: number[], arrived: any): number[] {
         if (arrived["" + sources[i]] === true) {
             out.push(sources[i]);
         }
+    }
+    return out;
+}
+
+/** 阵型部署单元（BattleOrchDeploy 的 gx/gy 来源）。 */
+export interface DeployCell {
+    source: number;
+    gx: number;
+    gy: number;
+}
+
+/** 9×9 玩家阵型 → 3 个 source 的 gx/gy（与 P0.5 的 1+col*3 / 1+row*3 一致）。 */
+export function LineupDeploy(role: number, lineup: LineupUnit[]): DeployCell[] {
+    const sources = PlayerArmySources(role);
+    const out: DeployCell[] = [];
+    if (sources.length === 0) {
+        return out;
+    }
+    for (let i = 0; i < lineup.length; i++) {
+        const u = lineup[i];
+        out.push({
+            source: SourceAt(sources, u.unitId - 1),
+            gx: 1 + u.col * 3,
+            gy: 1 + u.row * 3,
+        });
+    }
+    return out;
+}
+
+/** `source|gx|gy|source|gx|gy...`（BattleOrchDeploy 载荷）。 */
+export function DeployPayload(cells: DeployCell[]): string {
+    let out = "";
+    for (let i = 0; i < cells.length; i++) {
+        const part = cells[i].source + "|" + cells[i].gx + "|" + cells[i].gy;
+        out = i === 0 ? part : out + "|" + part;
+    }
+    return out;
+}
+
+/** `source|source|...`（BattleOrchStart 载荷）。 */
+export function SourcePayload(sources: number[]): string {
+    let out = "";
+    for (let i = 0; i < sources.length; i++) {
+        out = i === 0 ? "" + sources[i] : out + "|" + sources[i];
     }
     return out;
 }

@@ -127,6 +127,13 @@ func (a *app) handleBattleStart(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
+	a.attachReplay(&resp)
+	writeJSON(w, resp)
+}
+
+// attachReplay pulls the SKRP2 chunks and hot-swaps battle3d data. The caller
+// must hold battleMu (handleBattleStart/handleEngage both do).
+func (a *app) attachReplay(resp *battleStartResponse) {
 	skrpPath := filepath.Join(a.cacheDir, fmt.Sprintf("%d.skrp", resp.BattleID))
 	if err := a.pullReplay(resp.BattleID, resp.Chunks, skrpPath); err != nil {
 		resp.ReplayError = err.Error()
@@ -138,7 +145,6 @@ func (a *app) handleBattleStart(w http.ResponseWriter, r *http.Request) {
 		resp.Play = data
 	}
 	resp.Skrp = filepath.Base(skrpPath)
-	writeJSON(w, resp)
 }
 
 func (a *app) pullReplay(battleID, chunks int, dst string) error {

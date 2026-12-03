@@ -77,13 +77,25 @@
    - 实测：sources `1004181..1004183` 从 (2000,2000) 行军到 (2200,2200)，
      events seq 8/9/10 全部 `unit_arrived`，`replayed=true`，不同 rid 行军返回
      `ERR|army_busy`；BFF 三接口均通过；`p1.ps1 -Action army` PASS。
+13. P1.2 到达/6v6 跑通（2026-12-03）：
+   - 上游 `simple-server 0b8c281`：`BattleOrchDeploy`/`BORCH_DEPLOY`（idle 单位 gx/gy，
+     全量校验后写入）；
+   - 上游 `simple-battle-go 9040a71`：worldsim request_id 指纹改规范化 JSON
+     （修 cjson 键序跨进程导致的 `request_conflict`）；
+   - C1：`p1.ps1 -Action battle` 备份并置 `battle_orch_auto_encounter=0`；
+   - campaign `ARMY_ENGAGE`（到达校验 → Deploy 6 格 → Start 6 source → 等战报）；
+     claim 后军团回 idle、据点按胜负 `defeated`；
+   - BFF `POST /api/engage`（复用 `attachReplay`）；
+   - 实测：900044~900048 五场 6v6（frames 96~183）；同 rid `replayed=true`、
+     `claimed=true`；首胜 900048（col2 rows 0/4/8，183 帧）守军 `defeated=true`，
+     再 engage 返回 `garrison_defeated`；`p1.ps1 -Action army` 回归 PASS。
 
 ## 2. 当前状态
 
 | 项 | 状态 |
 |---|---|
 | 运行代码 | **P0.1~P0.6 完整回路**（campaign/布阵/结算/e2e + world 流 + battle3d） |
-| P1 | **路线 2**（worldsim 权威）；P1.0/P1.1 已完成，P1.2~P1.4 待做 |
+| P1 | **路线 2**（worldsim 权威）；P1.0~P1.2 已完成（接线/行军/6v6），P1.3~P1.4 待做 |
 | 设计/交接文档 | 完成（本目录 + `07-p1-wartable.md`） |
 | 上游 submodule | 已钉（见 `versions.json` / `git submodule status`） |
 | overlay 构建脚本 | 已实现 `build.ps1`（全量 212 Lua；tslua `7.1.0+da9ae99`） |
@@ -129,8 +141,8 @@
      gateway `--role-units=false`（上游 U1 `7e50be1`）；
    - P1.1 军团/行军（已完成 2026-12-03）：campaign `ARMY_ENSURE/MARCH/EVENTS` +
      `campaign_profiles.army`；BFF `/api/army`、`/api/march`、`/api/army/events`；
-   - P1.2 到达/6v6：上游 `BattleOrchDeploy`（U2）、campaign `ARMY_ENGAGE`、
-     BFF `/api/engage`、`battle_orch_auto_encounter=0`（C1）；
+   - P1.2 到达/6v6（已完成 2026-12-03）：上游 `BattleOrchDeploy`（U2 `0b8c281`）、
+     campaign `ARMY_ENGAGE`、BFF `/api/engage`、`battle_orch_auto_encounter=0`（C1）；
    - P1.3 3D 战争桌：Three.js 沙盘 + 点选/下令 + world WS；
    - P1.4 `e2e/p1.ps1` 一键回路。
    - 细节/判据/跨仓任务见 [07-p1-wartable.md](07-p1-wartable.md)。
@@ -259,8 +271,10 @@ powershell -NoProfile -File e2e\p0.ps1 -KeepServices     # 保留脚本起 BFF/�
 | gate 在容器 | 20031 未映射到宿主机 | 本地 SSH 隧道（见 §5 / `bridge/README.md`） |
 | 世界权威 | worldsim 位置、battle_orch 战斗态 | 按 01 §2 分工，不合并（D19） |
 | P1 gateway 自带军团 | 已解决：上游 U1 `--role-units=false`（`7e50be1`），P1.0 实测 `role_units=false` | P1 栈统一传 false |
-| P1 阵型更新 | `BattleOrchSpawn` 幂等，不能改 `gx/gy` | 上游 U2 `BattleOrchDeploy`（P1.2） |
-| P1 自动遭遇 | `auto_encounter=1` 只打 1v1，会抢在布阵前 | C1 置 0（P1.2，D20） |
+| P1 阵型更新 | 已解决：上游 U2 `BattleOrchDeploy`（`0b8c281`），campaign engage 先 Deploy 6 格 | P1.2 实测 |
+| P1 自动遭遇 | 已解决：C1 `auto_encounter=0`（`p1.ps1 -Action battle` 备份+sed 容器配置） | P1.2 实测 |
+| worldsim 幂等键序 | cjson 键序跨进程不稳曾致 `request_conflict` | 已修（`9040a71` 规范化 JSON）；升级前旧台账清一次 |
+| P1 守军平衡 | 守军 4/5/6 强于玩家 1/2/3，多数阵型为负 | col2 rows 0/4/8 可胜；数值调参留 P3 内容表 |
 | P1 快照延迟 | worldsim `--out` 1s 级 | P1 可接受；P2 换实时尾部 |
 | Fyne 尺寸 | 4000×3000 vs 4000×4000 | 本仓主客户端是 Web；Fyne 仅调试 |
 | 两条 CI | 能力仓/产品仓 | 产品 e2e 是唯一可信验收 |
