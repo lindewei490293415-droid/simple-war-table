@@ -4,7 +4,7 @@
   "note": "submodules under upstream/ pin the exact commits; this file is the human-readable summary",
   "upstream": {
     "simple-server": "0b8c281",
-    "simple-battle-go": "7e50be1",
+    "simple-battle-go": "9040a71",
     "simple-art": "eb468d4",
     "simple-client": "cc36dfb",
     "simple-protocols": "39a8254",
