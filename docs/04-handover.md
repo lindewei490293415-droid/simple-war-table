@@ -80,7 +80,7 @@
 | 仓库 | SHA | 关键能力 |
 |---|---|---|
 | `simple-server` | `dda65dd` | 框架/gate/stream/battle_orch/存储（battle_orch N 单位） |
-| `simple-battle-go` | `3315a5b` | battle-service/worldsim/gateway + SKRP2 回放消费 |
+| `simple-battle-go` | `7e50be1` | battle-service/worldsim/gateway + SKRP2 回放消费；gateway `--role-units`（P1） |
 | `simple-art` | `eb468d4` | battle3d/arena3d/heroes3d |
 | `simple-client` | `cc36dfb` | Go 串流库/Fyne + 公共 `pkg/gateclient`/`pkg/streamclient`（D14） |
 | `simple-protocols` | `39a8254` | 协议 |
