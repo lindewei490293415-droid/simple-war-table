@@ -2,9 +2,13 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import {
     AllArrived,
+    AllSourcesArrived,
+    ARMY_HOME,
     ArmySpawnPlan,
+    ArrivedList,
     ArrivedSources,
     CONTACT_RADIUS,
+    ContainsSource,
     EngageSources,
     GarrisonSpawnPlan,
     GarrisonSources,
@@ -13,6 +17,9 @@ import {
     MarchTargets,
     ParseWorldEvent,
     PlayerArmySources,
+    SourceAt,
+    SourceCount,
+    StageAnchor,
     ValidateMarch,
 } from "../src/core/army_core.ts";
 
@@ -42,6 +49,15 @@ test("spawn：玩家 camp 0 / 单位 1~3，守军 camp 1 / 单位 4~6，锚点�
     assert.deepEqual(garrison.map((u) => u.camp), [1, 1, 1]);
     assert.deepEqual(garrison.map((u) => u.unitId), [4, 5, 6]);
     assert.deepEqual([garrison[0].gx, garrison[0].gy], [24, 12]);
+});
+
+test("stage anchors：1~3 与 P1 世界城市对齐，越界返回 undefined", () => {
+    assert.deepEqual(StageAnchor(1), { x: 2600, y: 2000 });
+    assert.deepEqual(StageAnchor(2), { x: 3100, y: 1200 });
+    assert.deepEqual(StageAnchor(3), { x: 3000, y: 3000 });
+    assert.equal(StageAnchor(0), undefined);
+    assert.equal(StageAnchor(4), undefined);
+    assert.deepEqual(ARMY_HOME, { x: 2000, y: 2000 });
 });
 
 test("march：目标必须是世界内整数点", () => {
@@ -86,6 +102,20 @@ test("events：坏形状返回 undefined，不污染游标", () => {
     assert.equal(ParseWorldEvent({ source_index: 1 }), undefined);
     const ev = ParseWorldEvent({ type: "unit_arrived", source_index: 7, x: 8, y: 9, seq: 10 });
     assert.deepEqual(ev, { type: "unit_arrived", source: 7, x: 8, y: 9, seq: 10 });
+});
+
+test("typed helpers：source 计数/取值/到达 map（Mongo any 数组的安全入口）", () => {
+    const sources = [101, 102, 103];
+    assert.equal(SourceCount(sources), 3);
+    assert.equal(SourceAt(sources, 0), 101);
+    assert.equal(SourceAt(sources, 2), 103);
+    assert.equal(ContainsSource(sources, 102), true);
+    assert.equal(ContainsSource(sources, 999), false);
+    assert.equal(AllSourcesArrived(sources, {}), false);
+    assert.equal(AllSourcesArrived(sources, { "101": true, "102": true }), false);
+    assert.equal(AllSourcesArrived(sources, { "101": true, "102": true, "103": true }), true);
+    assert.deepEqual(ArrivedList(sources, { "101": true, "103": true }), [101, 103]);
+    assert.deepEqual(ArrivedList(sources, {}), []);
 });
 
 test("contact：平方距离 <= 半径平方", () => {

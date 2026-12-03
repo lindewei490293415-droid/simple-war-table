@@ -76,6 +76,9 @@ cd ../..
 | 已实现 | POST | `/api/battle/start` | 布阵开战：`{role, request_id, lineup[3]}` → 战报 + 回放；慢战斗 504 `pending` + `battle_id`（同 `request_id` 重试） |
 | 已实现 | POST | `/api/claim` | 领奖：`{role, battle_id}`；同一 battle 只入账一次 |
 | 已实现 | GET | `/api/profile` | 档案：`?role=` → 金/经验/战绩 |
+| 已实现 | GET | `/api/army` | P1.1 军团/守军：`?role=&stage=`（首次调用幂等投影） |
+| 已实现 | POST | `/api/march` | P1.1 行军：`{role,request_id,to:{x,y}}` → `WorldSimMove` ×3 |
+| 已实现 | GET | `/api/army/events` | P1.1 到达事实：`?role=&since=` → `events/arrived` |
 | 已实现 | GET | `/` `/art/**` | 静态 Web / simple-art 资产 |
 | 计划 | POST | `/api/march` | 军团 → 目的地；幂等 `request_id` |
 | 计划 | GET | `/api/battle/:id/stream` | WS：SKRP2 尾部/网关战斗流 |
@@ -129,8 +132,22 @@ ssh -N -L 21038:127.0.0.1:21038 -p 1000 -i D:/ssh_key/id_rsa root@127.0.0.1
 
 > 这是一条开发期通道（文本协议、无鉴权），P1 换成正式服务 API；不要在公网暴露 21038。
 
-## 下一步（P0.6）
+## P1.1 军团/行军（已完成 2026-12-03）
 
-1. `e2e/p0.ps1`：起服务 → 布阵开战 → 浏览器断言 → 截图/PASS 行。
-2. `POST /api/march` 与世界流里的战斗锚点。
-3. 用正式 RPC/HTTP 替换调试控制台通道。
+- `GET /api/army?role=&stage=` → campaign `ARMY_ENSURE`（幂等投影玩家 3 单位 +
+  该关守军）；返回 `army/garrisons/profile`。
+- `POST /api/march {role,request_id,to:{x,y}}` → `ARMY_MARCH` → worldsim
+  `WorldSimMove` ×3（`<rid>.1..3`）；同 rid 返回 `replayed=true`，行军中的新 rid
+  返回 409 `{code:"busy"}`。
+- `GET /api/army/events?role=&since=` → `ARMY_EVENTS` → `events/arrived/next_seq`；
+  3 个 source 全 `unit_arrived` 后 `army.status=idle`。
+- 实测：sources `1004181..1004183` 从 (2000,2000) → (2200,2200)，
+  events seq 8/9/10；BFF 三接口均通过。
+- 前置：campaign 的 `worldsim_rpc_addr=127.0.0.1:50061`；battle_orch 用于
+  `BattleOrchSpawn`；BFF 仍需 21038 隧道。
+
+## 下一步（P1.2）
+
+1. 上游 `BattleOrchDeploy`（阵型）+ campaign `ARMY_ENGAGE` + BFF `/api/engage`。
+2. `battle_orch_auto_encounter=0`，避免到达时先打 1v1。
+3. 正式 RPC/HTTP 替换调试控制台通道（D16 偿还项）。

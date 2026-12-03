@@ -14,7 +14,7 @@
 # must be rebuilt because --role-units is new in simple-battle-go 7e50be1.
 [CmdletBinding()]
 param(
-    [ValidateSet("build", "sync", "start", "verify", "status", "stop", "all")]
+    [ValidateSet("build", "sync", "start", "battle", "verify", "army", "status", "stop", "all")]
     [string]$Action = "all",
     [switch]$Reset
 )
@@ -64,6 +64,12 @@ function Stop-Stack() {
     Invoke-Ssh "pgrep -af '[b]in/(worldsim|gateway)' || echo STOPPED"
 }
 
+function Stop-BattleStack() {
+    Step "stop battle-service/battle_orch"
+    Invoke-Ssh "pkill -f '[b]in/battle-service' || true; pkill -f '[c]onfig/battle_orch.ini' || true"
+    Invoke-Ssh "pgrep -af '([b]in/battle-service|[c]onfig/battle_orch.ini)' || echo STOPPED"
+}
+
 function Build-Binaries() {
     Step "build linux gateway/worldsim"
     Stop-Stack
@@ -80,6 +86,8 @@ function Build-Binaries() {
         if ($LASTEXITCODE -ne 0) { Fail "go build ./cmd/gateway failed" }
         & go build -o (Join-Path $OutDir "worldsim") ./cmd/worldsim
         if ($LASTEXITCODE -ne 0) { Fail "go build ./cmd/worldsim failed" }
+        & go build -o (Join-Path $OutDir "battle-service") ./cmd/battle-service
+        if ($LASTEXITCODE -ne 0) { Fail "go build ./cmd/battle-service failed" }
     } finally {
         Pop-Location
         $env:CGO_ENABLED = $oldCgo
@@ -89,8 +97,10 @@ function Build-Binaries() {
     Step "install binaries into $RemoteBin"
     Copy-ToRemote (Join-Path $OutDir "gateway") "$RemoteBin/gateway.new"
     Copy-ToRemote (Join-Path $OutDir "worldsim") "$RemoteBin/worldsim.new"
+    Copy-ToRemote (Join-Path $OutDir "battle-service") "$RemoteBin/battle-service.new"
     Invoke-Ssh "cd $RemoteBin && (test -f gateway.pre_p1 || cp -f gateway gateway.pre_p1) && mv -f gateway.new gateway && chmod +x gateway"
     Invoke-Ssh "cd $RemoteBin && (test -f worldsim.pre_p1 || cp -f worldsim worldsim.pre_p1) && mv -f worldsim.new worldsim && chmod +x worldsim"
+    Invoke-Ssh "cd $RemoteBin && (test -f battle-service.pre_p1 || cp -f battle-service battle-service.pre_p1) && mv -f battle-service.new battle-service && chmod +x battle-service"
     Invoke-Ssh "$RemoteBin/gateway -h 2>&1 | grep -q 'role-units' && echo GATEWAY_ROLE_UNITS_OK"
 }
 
@@ -120,6 +130,16 @@ function Start-Stack() {
     Ensure-Dirs
     Start-Worldsim
     Start-Gateway
+}
+
+function Start-BattleStack() {
+    Step "start battle-service"
+    Invoke-Ssh "cd $Remote && : > log/battle_service.out && setsid -f $RemoteBin/battle-service --listen 127.0.0.1:50051 --ops-listen 127.0.0.1:50052 --ops-token borch-local-dev-4f8c1e2a --secret ss-local-dev-4f8c1e2a --replay-dir $Remote/log/replay --config /app/simple-battle-go/configs/battle/v0.15.0 > log/battle_service.out 2>&1 < /dev/null; echo STARTED"
+    Invoke-Ssh "cd $Remote && for i in 1 2 3 4 5 6 7 8 9 10 11 12 13 14 15 16 17 18 19 20; do if grep -aq 'battle service listening' log/battle_service.out 2>/dev/null; then grep -a 'battle service listening' log/battle_service.out | tail -1; exit 0; fi; sleep 0.5; done; tail -40 log/battle_service.out; exit 1"
+
+    Step "start battle_orch"
+    Invoke-Ssh "cd $Remote && : > log/battle_orch.out && setsid -f bash launcher/battle_orch > log/battle_orch.out 2>&1 < /dev/null; echo STARTED"
+    Invoke-Ssh "cd $Remote && for i in 1 2 3 4 5 6 7 8 9 10 11 12 13 14 15 16 17 18 19 20 21 22 23 24 25 26 27 28 29 30; do if grep -aq 'started world=' log/battle_orch.out 2>/dev/null; then grep -a 'started world=' log/battle_orch.out | tail -1; exit 0; fi; sleep 0.5; done; tail -60 log/battle_orch.out; exit 1"
 }
 
 function Invoke-Verify() {
@@ -160,18 +180,75 @@ function Invoke-Verify() {
     Write-Host "[P1] PASS units=$want gateway=127.0.0.1:20035 role_units=false"
 }
 
+function Get-CampaignService() {
+    $out = Invoke-Ssh "bash $Remote/shell/debug_cmd.sh campaign 'list'"
+    foreach ($line in $out) {
+        if (("" + $line) -match 'campaign_srv\.lua') {
+            return (("" + $line) -split '\s+')[0]
+        }
+    }
+    Fail "campaign service not found in console list"
+}
+
+function Call-Campaign([string]$Service, [string]$Command) {
+    $out = Invoke-Ssh "bash $Remote/shell/debug_cmd.sh campaign 'dbgcmd $Service $Command'"
+    foreach ($line in $out) {
+        $text = ("" + $line).Trim()
+        if ($text.StartsWith("{")) {
+            return $text | ConvertFrom-Json
+        }
+    }
+    Fail "no JSON for $Command (last: $($out | Select-Object -Last 1))"
+}
+
+function Invoke-ArmyCheck() {
+    Step "verify army march (P1.1)"
+    $role = 26045
+    $svc = Get-CampaignService
+    $state = Call-Campaign $svc "ARMY_ENSURE $role|1"
+    if (-not $state.ok) { Fail "ARMY_ENSURE failed: $state" }
+    $pos = $state.army.pos
+    $toX = 2200
+    $toY = 2200
+    if ($pos.x -eq 2200 -and $pos.y -eq 2200) { $toX = 2100; $toY = 2100 }
+    $rid = "p11-" + [DateTimeOffset]::UtcNow.ToUnixTimeSeconds()
+    $march = Call-Campaign $svc "ARMY_MARCH $role|$rid|$toX|$toY"
+    if (-not $march.ok) { Fail "ARMY_MARCH failed: $march" }
+    Write-Host "    march rid=$rid to=$toX,$toY eta=$($march.eta_ms)ms"
+
+    $done = $null
+    for ($i = 0; $i -lt 20; $i++) {
+        $ev = Call-Campaign $svc "ARMY_EVENTS $role"
+        if ($ev.ok -and $ev.army.status -eq "idle" -and $ev.arrived.Count -eq 3) {
+            $done = $ev
+            break
+        }
+        Start-Sleep -Milliseconds 500
+    }
+    if ($null -eq $done) { Fail "army did not arrive within 10s" }
+    Write-Host "    arrived=$($done.arrived -join ',') next_seq=$($done.next_seq) pos=$($done.army.pos.x),$($done.army.pos.y)"
+
+    $again = Call-Campaign $svc "ARMY_MARCH $role|$rid|$toX|$toY"
+    if (-not $again.replayed) { Fail "same request_id was not replayed" }
+    Write-Host "[P1.1] PASS role=$role sources=$($done.army.sources -join ',') to=$toX,$toY replayed=true"
+}
+
 function Show-Status() {
-    Invoke-Ssh "pgrep -af '[b]in/(worldsim|gateway)' || echo NOT_RUNNING"
+    Invoke-Ssh "pgrep -af '[b]in/(worldsim|gateway|battle-service)' || echo NOT_RUNNING"
+    Invoke-Ssh "pgrep -af '[c]onfig/battle_orch.ini' || echo BATTLE_ORCH_NOT_RUNNING"
     Invoke-Ssh "tail -5 $Remote/log/worldsim.out 2>/dev/null || true"
     Invoke-Ssh "tail -5 $Remote/log/gateway.out 2>/dev/null || true"
+    Invoke-Ssh "tail -5 $Remote/log/battle_orch.out 2>/dev/null || true"
 }
 
 switch ($Action) {
     "build" { Build-Binaries }
     "sync" { Sync-World }
     "start" { Start-Stack }
+    "battle" { Start-BattleStack }
     "verify" { Invoke-Verify }
+    "army" { Invoke-ArmyCheck }
     "status" { Show-Status }
-    "stop" { Stop-Stack }
+    "stop" { Stop-Stack; Stop-BattleStack }
     "all" { Build-Binaries; Sync-World; Start-Stack; Invoke-Verify }
 }

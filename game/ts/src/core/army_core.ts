@@ -41,6 +41,24 @@ const GARRISON_FORMATION: number[][] = [
     [23, 22],
 ];
 
+/** P1 stage anchors: keep in sync with deploy/world/p1.initial.json cities. */
+const STAGE_ANCHORS: Point[] = [
+    { x: 2600, y: 2000 },
+    { x: 3100, y: 1200 },
+    { x: 3000, y: 3000 },
+];
+
+/** Player army home anchor (near the player's starting city). */
+export const ARMY_HOME: Point = { x: 2000, y: 2000 };
+
+/** P1 stage anchor (undefined for unknown stages). */
+export function StageAnchor(stage: number): Point | undefined {
+    if (!isInt(stage) || stage < 1 || stage > STAGE_ANCHORS.length) {
+        return undefined;
+    }
+    return { x: STAGE_ANCHORS[stage - 1].x, y: STAGE_ANCHORS[stage - 1].y };
+}
+
 /** Deterministic per-role sources: 900000 + role*4 + slot (slot 1..3). */
 export function PlayerArmySources(role: number): number[] {
     if (!isInt(role) || role <= 0) {
@@ -178,6 +196,50 @@ export function EngageSources(role: number, stage: number): number[] {
             j--;
         }
         out[j + 1] = v;
+    }
+    return out;
+}
+
+// Typed array helpers: campaign stores `army.sources` as `any` (Mongo JSON),
+// so `any.length` / `any[i]` would compile to plain Lua property access. These
+// take a typed `number[]` so tslua emits `#sources` / `sources[i + 1]`.
+
+export function SourceCount(sources: number[]): number {
+    return sources.length;
+}
+
+export function SourceAt(sources: number[], index: number): number {
+    return sources[index];
+}
+
+export function ContainsSource(sources: number[], value: number): boolean {
+    for (let i = 0; i < sources.length; i++) {
+        if (sources[i] === value) {
+            return true;
+        }
+    }
+    return false;
+}
+
+/** `arrived` is a `{ "<source>": true }` map persisted in the profile. */
+export function AllSourcesArrived(sources: number[], arrived: any): boolean {
+    if (sources.length === 0) {
+        return false;
+    }
+    for (let i = 0; i < sources.length; i++) {
+        if (arrived["" + sources[i]] !== true) {
+            return false;
+        }
+    }
+    return true;
+}
+
+export function ArrivedList(sources: number[], arrived: any): number[] {
+    const out: number[] = [];
+    for (let i = 0; i < sources.length; i++) {
+        if (arrived["" + sources[i]] === true) {
+            out.push(sources[i]);
+        }
     }
     return out;
 }

@@ -70,13 +70,20 @@
    - 实测：worldsim 9 单位 → gateway `entities=9`、`role_units=false`；
      worldsim 线控 `spawn 990001` 后 gateway `world data reloaded: entities=10`；
      快照 md5 连续变化（NPC 巡逻）。
+12. P1.1 军团/行军跑通（2026-12-03）：
+   - campaign 新增 `ARMY_ENSURE/STATE/MARCH/EVENTS/RESET`、`GARRISON_ENSURE`；
+     `campaign_profiles.army/garrisons`；`worldsim_rpc_addr` 配置；
+   - BFF 新增 `GET /api/army`、`POST /api/march`、`GET /api/army/events`；
+   - 实测：sources `1004181..1004183` 从 (2000,2000) 行军到 (2200,2200)，
+     events seq 8/9/10 全部 `unit_arrived`，`replayed=true`，不同 rid 行军返回
+     `ERR|army_busy`；BFF 三接口均通过；`p1.ps1 -Action army` PASS。
 
 ## 2. 当前状态
 
 | 项 | 状态 |
 |---|---|
 | 运行代码 | **P0.1~P0.6 完整回路**（campaign/布阵/结算/e2e + world 流 + battle3d） |
-| P1 | **路线 2**（worldsim 权威）；P1.0 世界接线已完成，P1.1~P1.4 待做 |
+| P1 | **路线 2**（worldsim 权威）；P1.0/P1.1 已完成，P1.2~P1.4 待做 |
 | 设计/交接文档 | 完成（本目录 + `07-p1-wartable.md`） |
 | 上游 submodule | 已钉（见 `versions.json` / `git submodule status`） |
 | overlay 构建脚本 | 已实现 `build.ps1`（全量 212 Lua；tslua `7.1.0+da9ae99`） |
@@ -120,8 +127,8 @@
    - P1.0 世界接线（已完成 2026-12-03）：`deploy/world/p1.initial.json`、
      `deploy/p1.ps1`、worldsim `--out` → gateway `--world-data --world-reload`、
      gateway `--role-units=false`（上游 U1 `7e50be1`）；
-   - P1.1 军团/行军：campaign `ARMY_ENSURE/MARCH/EVENTS` + `campaign_profiles.army`；
-     BFF `/api/army`、`/api/march`、`/api/army/events`；
+   - P1.1 军团/行军（已完成 2026-12-03）：campaign `ARMY_ENSURE/MARCH/EVENTS` +
+     `campaign_profiles.army`；BFF `/api/army`、`/api/march`、`/api/army/events`；
    - P1.2 到达/6v6：上游 `BattleOrchDeploy`（U2）、campaign `ARMY_ENGAGE`、
      BFF `/api/engage`、`battle_orch_auto_encounter=0`（C1）；
    - P1.3 3D 战争桌：Three.js 沙盘 + 点选/下令 + world WS；
@@ -155,6 +162,8 @@ powershell -NoProfile -File deploy\dev.ps1 -Action all
 powershell -NoProfile -File deploy\dev.ps1 -Action status
 powershell -NoProfile -File deploy\dev.ps1 -Action stop
 powershell -NoProfile -File deploy\p1.ps1 -Action all -Reset   # P1 worldsim→gateway 接线
+powershell -NoProfile -File deploy\p1.ps1 -Action battle        # battle-service + battle_orch
+powershell -NoProfile -File deploy\p1.ps1 -Action army          # 军团/行军/到达/幂等
 ```
 
 P0.2 / P0.3 BFF：

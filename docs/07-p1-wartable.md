@@ -101,12 +101,16 @@ worldsim ── --out world.live.json ──► gateway --world-data --world-rel
 
 | 命令 | 参数 | 说明 |
 |---|---|---|
-| `ARMY_ENSURE` | `role` | 幂等投影玩家 3 单位（`BORCH_SPAWN`） |
-| `ARMY_STATE` | `role` | 返回 army/garrisons JSON |
-| `ARMY_MARCH` | `role\|rid\|x\|y` | 3 次 `WorldSimMove`（`<rid>.1..3`） |
-| `ARMY_EVENTS` | `role\|since` | 拉 `WorldSimEvents`，推进 cursor/位置/到达 |
-| `ARMY_ENGAGE` | `role\|rid\|stage\|lineup` | `Deploy` → `BattleOrchStart` 6 source → 等战报 |
-| `GARRISON_ENSURE` | `stage` | 幂等投影据点守军 |
+| `ARMY_ENSURE` | `role\|[stage]` | 幂等投影玩家 3 单位 + 该关守军（`BORCH_SPAWN`） |
+| `ARMY_STATE` | `role` | 返回 army/garrisons JSON（无副作用） |
+| `ARMY_MARCH` | `role\|rid\|x\|y` | 3 次 `WorldSimMove`（`<rid>.1..3`），按 rid 幂等 |
+| `ARMY_EVENTS` | `role\|[since]` | 拉 `WorldSimEvents`，推进 cursor/位置/到达 |
+| `ARMY_ENGAGE` | `role\|rid\|stage\|lineup` | `Deploy` → `BattleOrchStart` 6 source → 等战报（P1.2） |
+| `ARMY_RESET` | `role` | 清 army/garrisons 记账（不删除 worldsim 单位） |
+| `GARRISON_ENSURE` | `role\|stage` | 幂等投影据点守军 |
+
+> `ARMY_ENSURE` 每次都重发 `BORCH_SPAWN`（幂等，用于 worldsim 重置后的恢复）；
+> 守军 `defeated=true` 时跳过（P1.2）。
 
 > `ARMY_*` 与 `CAMPAIGN_*` 共用 21038 调试控制台；P1 继续 dev-only，
 > 正式服务 API 留 P1.5/P2（D16 的偿还项）。
@@ -176,6 +180,13 @@ powershell -NoProfile -File deploy\p1.ps1 -Action all -Reset
 # verify: 实体数对拍 + 活体 spawn 触发 reload + 快照移动
 ```
 
+**P1.1 军团/行军验收**：
+
+```powershell
+powershell -NoProfile -File deploy\p1.ps1 -Action battle   # battle-service + battle_orch
+powershell -NoProfile -File deploy\p1.ps1 -Action army     # ENSURE → MARCH → EVENTS → 幂等
+```
+
 手动等价命令（容器内，二进制在 `/app/simple-battle-go/bin`）：
 
 ```bash
@@ -217,7 +228,7 @@ ssh -N -L 21038:127.0.0.1:21038 -p 1000 -i D:/ssh_key/id_rsa root@127.0.0.1
 | 阶段 | 判据 |
 |---|---|
 | P1.0 世界接线（已完成 2026-12-03） | worldsim `--out` 单位数 = gateway `/api/health` 世界实体数（扣除 gateway 自己的角色军团，应为 0）；`world.html` 位置随 worldsim tick 变化。实测：worldsim 9 → gateway `entities=9`、`role_units=false`；活体 spawn 后 gateway `entities=10`；快照 md5 连续变化 |
-| P1.1 军团/行军 | `/api/army` 3 单位 camp 0；`/api/march` 后 3 个 source 位置单调接近目标，到达误差 ≤1 tick；同 `request_id` 重放 `replayed=true` 且不重复开战 |
+| P1.1 军团/行军（已完成 2026-12-03） | `/api/army` 3 单位 camp 0；`/api/march` 后 3 个 source 位置单调接近目标；同 `request_id` 重放 `replayed=true`。实测：sources `1004181..1004183` → (2200,2200)，events seq 8/9/10 全部 `unit_arrived`，`army_busy` 生效，BFF 三接口通过 |
 | P1.2 到达/6v6 | `ARMY_EVENTS` 3 个 `unit_arrived` 后 status=idle；`/api/engage` 返回 `units=6/camps=[0,1]/frames>0`；重复 engage 同 rid 返回原 battle |
 | P1.3 3D 战争桌 | 点击军团→点目的地→WS 位置连续变化；到达后出现布阵入口；console 零错误、canvas 非空 |
 | P1.4 e2e | `e2e/p1.ps1` 输出 `[WT-P1] PASS battle=... frames=... units=6 gold=...`，截图落 `build/e2e/` |
@@ -229,7 +240,7 @@ ssh -N -L 21038:127.0.0.1:21038 -p 1000 -i D:/ssh_key/id_rsa root@127.0.0.1
 | **P1-doc**（已完成 2026-12-03） | 本文 + D19~D21 + 路线图/交接/端口文档 | 文档一致性检查 |
 | **P1-core**（已完成 2026-12-03） | `game/ts/src/core/army_core.ts` + 单测（source/行军/事件/接触/6 source） | `node --test` 16/16、overlay 212 Lua |
 | P1.0 | `deploy/world/p1.initial.json`、`deploy/p1.ps1`、gateway `--role-units=false`（上游 U1）、worldsim→gateway 实跑 | 已完成：9 → 9、spawn → 10、`role_units=false` |
-| P1.1 | campaign `ARMY_ENSURE/MARCH/EVENTS` + `campaign_profiles.army`；BFF `/api/army`、`/api/march`、`/api/army/events` | 位置推进/到达断言 |
+| P1.1 | campaign `ARMY_ENSURE/MARCH/EVENTS` + `campaign_profiles.army`；BFF `/api/army`、`/api/march`、`/api/army/events` | 已完成：`p1.ps1 -Action army` PASS；3 source 到达 + rid 幂等 + `army_busy` |
 | P1.2 | 上游 `BattleOrchDeploy`（U2）；campaign `ARMY_ENGAGE`；BFF `/api/engage`；`battle_orch_auto_encounter=0`（产品部署配置，C1） | 6v6 战报 + 幂等 |
 | P1.3 | `web/` Three.js 战争桌（城市/据点/军团/相机/点选/下令） | 浏览器验收 |
 | P1.4 | `e2e/p1.ps1` 一键回路 + 截图 | PASS 行 |

@@ -2,8 +2,8 @@
 
 > **WAR TABLE · 3D 远征** —— 基于 `simple-*` 技术栈的可玩 3D SLG 竖切。
 > 当前阶段：**P0.1~P0.6 完整回路已跑通**（overlay、world 流、battle3d 回放、真实 6v6、
-> 9×9 布阵/结算、一键 e2e）；**P1 路线 2 的 P1.0 世界接线已跑通**
-> （worldsim → gateway `--world-data`，`role_units=false`）。
+> 9×9 布阵/结算、一键 e2e）；**P1 路线 2 的 P1.0 世界接线 + P1.1 军团/行军已跑通**
+> （worldsim → gateway `--world-data`，`ARMY_*` + `/api/army`/`/api/march`）。
 > 设计见 [docs/07-p1-wartable.md](docs/07-p1-wartable.md)。
 
 ## 这是什么
@@ -121,6 +121,14 @@ P1.0 世界接线（worldsim → gateway；P1 路线 2）：
 ```powershell
 powershell -NoProfile -File deploy\p1.ps1 -Action all -Reset
 # 实测：worldsim 9 → gateway entities=9、role_units=false；spawn 后 entities=10
+```
+
+P1.1 军团/行军（campaign `ARMY_*` + BFF `/api/army`/`/api/march`）：
+
+```powershell
+powershell -NoProfile -File deploy\p1.ps1 -Action battle
+powershell -NoProfile -File deploy\p1.ps1 -Action army
+# 实测：1004181..1004183 → (2200,2200)，3 个 unit_arrived，同 rid replayed=true
 ```
 
 - `build.ps1`：overlay 全量编译（上游 `src/{framework,pb,service,share}` + `game`）。

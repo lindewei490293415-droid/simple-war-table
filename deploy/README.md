@@ -59,10 +59,10 @@ P0.2 联调还要求：容器内 gate（20031）+ 20031 SSH 隧道 + 宿主机 g
 powershell -NoProfile -File deploy\p1.ps1 -Action all -Reset
 ```
 
-`p1.ps1` 做四件事：交叉编译 gateway/worldsim 并装进容器 → 下发
+`p1.ps1` 做四件事：交叉编译 gateway/worldsim/battle-service 并装进容器 → 下发
 `deploy/world/p1.initial.json` → 起 worldsim + gateway → 验证（实体数对拍、
 活体 spawn 触发 reload、快照 md5 变化）。单步可用
-`-Action build|sync|start|verify|status|stop`。
+`-Action build|sync|start|battle|verify|army|status|stop`。
 
 实测（2026-12-03）：worldsim 9 单位 → gateway `entities=9`、`role_units=false`；
 worldsim 线控 `spawn 990001` 后 gateway `world data reloaded: entities=10`。
@@ -73,11 +73,25 @@ worldsim 线控 `spawn 990001` 后 gateway `world data reloaded: entities=10`。
 - 世界初始表 `deploy/world/p1.initial.json`（6 城市 + 3 NPC）。
 - 完整设计/判据见 `docs/07-p1-wartable.md`。
 
+## P1.1 军团/行军（已完成 2026-12-03）
+
+```powershell
+powershell -NoProfile -File deploy\p1.ps1 -Action battle   # battle-service + battle_orch
+powershell -NoProfile -File deploy\p1.ps1 -Action army     # ENSURE -> MARCH -> EVENTS -> 幂等
+```
+
+- campaign：`ARMY_ENSURE/STATE/MARCH/EVENTS/RESET`、`GARRISON_ENSURE`；
+  `campaign_profiles.army/garrisons`；`campaign.ini` 的 `worldsim_rpc_addr`。
+- BFF：`GET /api/army`、`POST /api/march`、`GET /api/army/events`。
+- 实测：sources `1004181..1004183` 从 (2000,2000) → (2200,2200)，
+  events seq 8/9/10 全部 `unit_arrived`；同 rid `replayed=true`；
+  不同 rid 行军返回 `ERR|army_busy`。
+
 ## 待实现
 
-1. P1.1：campaign `ARMY_ENSURE/MARCH/EVENTS` + BFF `/api/army`、`/api/march`、`/api/army/events`。
-2. P1.2：上游 `BattleOrchDeploy`（U2）、campaign `ARMY_ENGAGE`、BFF `/api/engage`、
+1. P1.2：上游 `BattleOrchDeploy`（U2）、campaign `ARMY_ENGAGE`、BFF `/api/engage`、
    `battle_orch_auto_encounter=0`（C1）。
+2. P1.3：Three.js 战争桌；P1.4：`e2e/p1.ps1`。
 
 ## 纪律
 

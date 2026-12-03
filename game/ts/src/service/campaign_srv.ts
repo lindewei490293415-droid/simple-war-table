@@ -6,7 +6,7 @@
 // the report, and settles rewards into campaign_profiles (idempotent by battle).
 import { skynet } from "framework/skynet/skynet";
 import { Logger } from "framework/core/logger";
-import { EnvNumOf, WallMs } from "framework/core/svc_util";
+import { EnvNumOf, EnvStrOf, WallMs } from "framework/core/svc_util";
 import { LoadDbConfig, MongoConfigured } from "framework/db/db_config";
 import { GetWorldDBName } from "framework/db/db_names";
 import { NewMongoSession } from "framework/db/db_session";
@@ -20,6 +20,22 @@ import { EnsureEtcdRegistry, ResolveService } from "framework/etcd/registry";
 import { CallResolvedAddr, CloseAllCallerPools } from "framework/etcd/entity_caller";
 import { RegDebugCmd } from "framework/debug/debug_cmd";
 import { ServiceApp } from "service/framework/service_app";
+import {
+    AllSourcesArrived,
+    ARMY_HOME,
+    ArmySpawnPlan,
+    ArrivedList,
+    ContainsSource,
+    GarrisonSpawnPlan,
+    GarrisonSources,
+    MarchRequestIDs,
+    MarchTargets,
+    PlayerArmySources,
+    SourceAt,
+    SourceCount,
+    StageAnchor,
+    ValidateMarch,
+} from "game/core/army_core";
 import {
     BuildPlanFromLineup,
     BuildSixV6Plan,
@@ -39,6 +55,12 @@ const COLL_PROFILES = "campaign_profiles";
 /** 6 KB per chunk: base64 line stays ~8 KB, safe for the debug console. */
 const REPLAY_CHUNK = 6144;
 
+interface WorldCallResult {
+    transport: boolean;
+    data: string | undefined;
+    error: string;
+}
+
 class CampaignApp extends ServiceApp {
     readonly name = "CAMPAIGN";
 
@@ -51,6 +73,8 @@ class CampaignApp extends ServiceApp {
     /** How long CAMPAIGN_FIGHT blocks for battle_reports (slow battles can exceed 20s). */
     private resultWait = 60;
     private lastBattleID = 0;
+    private worldsimAddr = "";
+    private worldsimAuth = "";
 
     OnInit(): void {
         const db = LoadDbConfig();
@@ -68,9 +92,12 @@ class CampaignApp extends ServiceApp {
             this.replayDir = dir;
         }
         this.resultWait = EnvNumOf("campaign_result_wait", 60);
+        this.worldsimAddr = EnvStrOf("worldsim_rpc_addr", "");
+        const wsToken = EnvStrOf("worldsim_rpc_token", "");
+        this.worldsimAuth = wsToken !== "" ? "Bearer " + wsToken : "";
         log.i("init world=" + this.worldID + " db=" + this.worldDB
             + " mongo=" + (this.connID > 0 ? 1 : 0) + " replay=" + this.replayDir
-            + " wait=" + this.resultWait + "s");
+            + " wait=" + this.resultWait + "s worldsim=" + (this.worldsimAddr !== "" ? this.worldsimAddr : "-"));
     }
 
     OnStart(): void {
@@ -103,6 +130,24 @@ class CampaignApp extends ServiceApp {
         });
         RegDebugCmd("CAMPAIGN_STATUS", (_arg: string): void => {
             skynet.retpack(this.OnStatus());
+        });
+        RegDebugCmd("ARMY_ENSURE", (arg: string): void => {
+            skynet.retpack(this.OnArmyEnsure(arg !== undefined ? arg : ""));
+        });
+        RegDebugCmd("ARMY_STATE", (arg: string): void => {
+            skynet.retpack(this.OnArmyState(arg !== undefined ? arg : ""));
+        });
+        RegDebugCmd("ARMY_MARCH", (arg: string): void => {
+            skynet.retpack(this.OnArmyMarch(arg !== undefined ? arg : ""));
+        });
+        RegDebugCmd("ARMY_EVENTS", (arg: string): void => {
+            skynet.retpack(this.OnArmyEvents(arg !== undefined ? arg : ""));
+        });
+        RegDebugCmd("ARMY_RESET", (arg: string): void => {
+            skynet.retpack(this.OnArmyReset(arg !== undefined ? arg : ""));
+        });
+        RegDebugCmd("GARRISON_ENSURE", (arg: string): void => {
+            skynet.retpack(this.OnGarrisonEnsure(arg !== undefined ? arg : ""));
         });
         log.i("CAMPAIGN_READY");
     }
@@ -363,6 +408,441 @@ class CampaignApp extends ServiceApp {
             + " latest=" + (latest !== undefined ? EncodeJsonSafe(SummarizeReport(latest)) : "{}");
     }
 
+    // ---------------- P1.1 world army (route 2) ----------------
+
+    /** ARMY_ENSURE <role>|[stage]: project the player army + stage garrison. */
+    private OnArmyEnsure(arg: string): string {
+        const parts = arg.split("|");
+        const role = parts.length > 0 ? ToInt(parts[0]) : -1;
+        const stage = parts.length > 1 && parts[1] !== "" ? ToInt(parts[1]) : 1;
+        if (role <= 0) {
+            return "ERR|bad_role";
+        }
+        if (StageAnchor(stage) === undefined) {
+            return "ERR|bad_stage";
+        }
+        if (this.mongo === undefined) {
+            return "ERR|mongo_unavailable";
+        }
+        const profile = this.LoadProfile(role);
+        const armyErr = this.EnsureArmy(profile, role);
+        if (armyErr !== "") {
+            return armyErr;
+        }
+        const garrisonErr = this.EnsureGarrison(profile, stage);
+        if (garrisonErr !== "") {
+            return garrisonErr;
+        }
+        if (!this.SaveProfile(profile)) {
+            return "ERR|profile_save_failed";
+        }
+        return this.ArmyJson(profile);
+    }
+
+    /** ARMY_STATE <role>: current army/garrison document (no side effects). */
+    private OnArmyState(arg: string): string {
+        const role = ToInt(arg);
+        if (role <= 0) {
+            return "ERR|bad_role";
+        }
+        if (this.mongo === undefined) {
+            return "ERR|mongo_unavailable";
+        }
+        return this.ArmyJson(this.LoadProfile(role));
+    }
+
+    /** ARMY_MARCH <role>|<request_id>|<x>|<y>: 3x WorldSimMove, idempotent by rid. */
+    private OnArmyMarch(arg: string): string {
+        const parts = arg.split("|");
+        if (parts.length < 4) {
+            return "ERR|usage_role|request_id|x|y";
+        }
+        const role = ToInt(parts[0]);
+        const rid = parts[1];
+        const x = ToInt(parts[2]);
+        const y = ToInt(parts[3]);
+        if (role <= 0) {
+            return "ERR|bad_role";
+        }
+        if (!ValidateRequestId(rid)) {
+            return "ERR|bad_request_id";
+        }
+        if (x < 0 || y < 0) {
+            return "ERR|bad_point";
+        }
+        if (this.mongo === undefined) {
+            return "ERR|mongo_unavailable";
+        }
+        if (this.worldsimAddr === "") {
+            return "ERR|worldsim_addr_empty";
+        }
+        const profile = this.LoadProfile(role);
+        const army = profile.army;
+        if (army === undefined || army === null || SourceCount(army.sources) === 0) {
+            return "ERR|army_not_ready";
+        }
+        const march = army.march !== undefined ? army.march : {};
+        if (march.request_id === rid && march.dispatched === true) {
+            return this.MarchJson(profile, true, NumOf(march.eta_ms, 0));
+        }
+        if (army.status === "battle") {
+            return "ERR|army_busy";
+        }
+        if (army.status === "marching" && march.request_id !== rid) {
+            return "ERR|army_busy";
+        }
+        const to = { x: x, y: y };
+        const pointErr = ValidateMarch(to);
+        if (pointErr !== "") {
+            return "ERR|march_" + pointErr;
+        }
+        army.march = {
+            request_id: rid,
+            to_x: x,
+            to_y: y,
+            started_ms: WallMs(),
+            dispatched: false,
+            eta_ms: 0,
+        };
+        army.status = "marching";
+        army.arrived = {};
+        if (!this.SaveProfile(profile)) {
+            return "ERR|profile_save_failed";
+        }
+        const ids = MarchRequestIDs(rid, army.sources);
+        const targets = MarchTargets(to, SourceCount(army.sources));
+        let eta = 0;
+        const count = SourceCount(army.sources);
+        for (let i = 0; i < count; i++) {
+            const res = this.CallWorld("WorldSimMove", EncodeJsonSafe({
+                request_id: ids[i],
+                source_index: SourceAt(army.sources, i),
+                waypoints: [{ x: targets[i].x, y: targets[i].y }],
+            }));
+            if (!res.transport) {
+                return "ERR|move_transport:" + res.error;
+            }
+            const body = this.Decode(res.data);
+            if (body === undefined) {
+                return "ERR|move_bad_json";
+            }
+            if (body.ok !== true) {
+                return "ERR|move_" + (body.code !== undefined ? "" + body.code : "unknown");
+            }
+            const remain = NumOf(body.remain_ms, 0);
+            if (remain > eta) {
+                eta = remain;
+            }
+        }
+        army.march.dispatched = true;
+        army.march.eta_ms = eta;
+        if (!this.SaveProfile(profile)) {
+            return "ERR|profile_save_failed";
+        }
+        log.i("army march role=" + role + " req=" + rid + " to=" + x + "," + y + " eta=" + eta);
+        return this.MarchJson(profile, false, eta);
+    }
+
+    /** ARMY_EVENTS <role>|[since_seq]: pull worldsim facts and update arrival state. */
+    private OnArmyEvents(arg: string): string {
+        const parts = arg.split("|");
+        const role = parts.length > 0 ? ToInt(parts[0]) : -1;
+        if (role <= 0) {
+            return "ERR|bad_role";
+        }
+        if (this.mongo === undefined) {
+            return "ERR|mongo_unavailable";
+        }
+        if (this.worldsimAddr === "") {
+            return "ERR|worldsim_addr_empty";
+        }
+        const profile = this.LoadProfile(role);
+        const army = profile.army;
+        if (army === undefined || army === null || SourceCount(army.sources) === 0) {
+            return "ERR|army_not_ready";
+        }
+        if (army.arrived === undefined) {
+            army.arrived = {};
+        }
+        let since = parts.length > 1 && parts[1] !== "" ? ToInt(parts[1]) : NumOf(army.cursor, 0);
+        if (since < 0) {
+            since = 0;
+        }
+        const res = this.CallWorld("WorldSimEvents", EncodeJsonSafe({ since_seq: since, limit: 64 }));
+        if (!res.transport) {
+            return "ERR|events_transport:" + res.error;
+        }
+        const body = this.Decode(res.data);
+        if (body === undefined) {
+            return "ERR|events_bad_json";
+        }
+        const batch = body.batch;
+        if (body.ok !== true || batch === undefined) {
+            const code = body.code !== undefined ? "" + body.code : "unknown";
+            if (code === "window_overrun" && batch !== undefined) {
+                army.cursor = Math.max(0, NumOf(batch.first_seq, 1) - 1);
+                army.world_epoch = batch.epoch !== undefined ? "" + batch.epoch : "";
+                this.SaveProfile(profile);
+                return this.EventsJson(army, [], army.cursor, true);
+            }
+            return "ERR|events_" + code;
+        }
+        const epoch = batch.epoch !== undefined ? "" + batch.epoch : "";
+        if (army.world_epoch !== "" && army.world_epoch !== epoch) {
+            army.cursor = Math.max(0, NumOf(batch.first_seq, 1) - 1);
+            army.world_epoch = epoch;
+            this.SaveProfile(profile);
+            return this.EventsJson(army, [], army.cursor, true);
+        }
+        const events: any[] = batch.events !== undefined ? batch.events : [];
+        const out: any[] = [];
+        let last = since;
+        let changed = false;
+        for (let i = 0; i < events.length; i++) {
+            const ev = events[i];
+            if (ev === undefined) {
+                continue;
+            }
+            last = NumOf(ev.seq, last);
+            const source = NumOf(ev.source_index, 0);
+            if (!ContainsSource(army.sources, source)) {
+                continue;
+            }
+            out.push({
+                seq: NumOf(ev.seq, 0),
+                type: "" + ev.type,
+                source_index: source,
+                x: NumOf(ev.x, 0),
+                y: NumOf(ev.y, 0),
+                tick: NumOf(ev.tick, 0),
+            });
+            if (("" + ev.type) === "unit_arrived") {
+                if (army.arrived === undefined) {
+                    army.arrived = {};
+                }
+                army.arrived["" + source] = true;
+                changed = true;
+            }
+        }
+        army.cursor = last;
+        army.world_epoch = epoch;
+        if (army.status === "marching" && AllSourcesArrived(army.sources, army.arrived)) {
+            army.status = "idle";
+            const march = army.march !== undefined ? army.march : {};
+            army.pos = { x: NumOf(march.to_x, 0), y: NumOf(march.to_y, 0) };
+            changed = true;
+        }
+        if (changed || out.length > 0) {
+            this.SaveProfile(profile);
+        }
+        return this.EventsJson(army, out, last, false);
+    }
+
+    /** ARMY_RESET <role>: drop army/garrison bookkeeping (does not despawn units). */
+    private OnArmyReset(arg: string): string {
+        const role = ToInt(arg);
+        if (role <= 0) {
+            return "ERR|bad_role";
+        }
+        if (this.mongo === undefined) {
+            return "ERR|mongo_unavailable";
+        }
+        const profile = this.LoadProfile(role);
+        profile.army = {};
+        profile.garrisons = {};
+        if (!this.SaveProfile(profile)) {
+            return "ERR|profile_save_failed";
+        }
+        log.i("army reset role=" + role);
+        return "OK|" + role;
+    }
+
+    /** GARRISON_ENSURE <role>|<stage>: project the stage garrison (idempotent). */
+    private OnGarrisonEnsure(arg: string): string {
+        const parts = arg.split("|");
+        const role = parts.length > 0 ? ToInt(parts[0]) : -1;
+        const stage = parts.length > 1 ? ToInt(parts[1]) : -1;
+        if (role <= 0) {
+            return "ERR|bad_role";
+        }
+        if (StageAnchor(stage) === undefined) {
+            return "ERR|bad_stage";
+        }
+        if (this.mongo === undefined) {
+            return "ERR|mongo_unavailable";
+        }
+        const profile = this.LoadProfile(role);
+        const err = this.EnsureGarrison(profile, stage);
+        if (err !== "") {
+            return err;
+        }
+        if (!this.SaveProfile(profile)) {
+            return "ERR|profile_save_failed";
+        }
+        return this.ArmyJson(profile);
+    }
+
+    private EnsureArmy(profile: any, role: number): string {
+        const sources = PlayerArmySources(role);
+        if (sources.length === 0) {
+            return "ERR|bad_role";
+        }
+        let army = profile.army;
+        if (army === undefined || army === null) {
+            army = {};
+            profile.army = army;
+        }
+        // Re-spawn only when the army is not moving/fighting: BattleOrchSpawn
+        // rewrites world_units (status/gx/gy), which must not race a march or a
+        // battle hold. Idle re-spawn keeps a reset worldsim recoverable.
+        const status = army.status !== undefined ? "" + army.status : "";
+        if (status !== "marching" && status !== "battle") {
+            const plan = ArmySpawnPlan(role, ARMY_HOME);
+            for (let i = 0; i < plan.length; i++) {
+                const res = this.CallBattleOrch("BattleOrchSpawn", SpawnPayload(plan[i]));
+                if (res.indexOf("OK|") !== 0) {
+                    return "ERR|spawn_" + plan[i].source + ":" + res;
+                }
+            }
+        }
+        if (army.sources === undefined || SourceCount(army.sources) !== sources.length) {
+            profile.army = {
+                role: role,
+                sources: sources,
+                home: { x: ARMY_HOME.x, y: ARMY_HOME.y },
+                pos: { x: ARMY_HOME.x, y: ARMY_HOME.y },
+                status: "idle",
+                march: {},
+                arrived: {},
+                cursor: 0,
+                world_epoch: "",
+                battle_id: 0,
+            };
+            return "";
+        }
+        if (army.role === undefined) {
+            army.role = role;
+        }
+        if (army.home === undefined) {
+            army.home = { x: ARMY_HOME.x, y: ARMY_HOME.y };
+        }
+        if (army.pos === undefined) {
+            army.pos = { x: ARMY_HOME.x, y: ARMY_HOME.y };
+        }
+        if (army.status === undefined) {
+            army.status = "idle";
+        }
+        if (army.march === undefined) {
+            army.march = {};
+        }
+        if (army.arrived === undefined) {
+            army.arrived = {};
+        }
+        if (army.cursor === undefined) {
+            army.cursor = 0;
+        }
+        if (army.world_epoch === undefined) {
+            army.world_epoch = "";
+        }
+        if (army.battle_id === undefined) {
+            army.battle_id = 0;
+        }
+        return "";
+    }
+
+    private EnsureGarrison(profile: any, stage: number): string {
+        const key = "" + stage;
+        const existing = profile.garrisons[key];
+        if (existing !== undefined && (existing.defeated === true || NumOf(existing.battle_id, 0) > 0)) {
+            return "";
+        }
+        const anchor = StageAnchor(stage);
+        if (anchor === undefined) {
+            return "ERR|bad_stage";
+        }
+        const plan = GarrisonSpawnPlan(stage, anchor);
+        for (let i = 0; i < plan.length; i++) {
+            const res = this.CallBattleOrch("BattleOrchSpawn", SpawnPayload(plan[i]));
+            if (res.indexOf("OK|") !== 0) {
+                return "ERR|garrison_spawn_" + plan[i].source + ":" + res;
+            }
+        }
+        if (existing === undefined || existing.sources === undefined) {
+            profile.garrisons[key] = {
+                stage: stage,
+                sources: GarrisonSources(stage),
+                pos: { x: anchor.x, y: anchor.y },
+                defeated: false,
+                battle_id: 0,
+            };
+        } else {
+            if (existing.pos === undefined) {
+                existing.pos = { x: anchor.x, y: anchor.y };
+            }
+            if (existing.defeated === undefined) {
+                existing.defeated = false;
+            }
+            if (existing.battle_id === undefined) {
+                existing.battle_id = 0;
+            }
+        }
+        return "";
+    }
+
+    private ArmyJson(profile: any): string {
+        return EncodeJsonSafe({
+            ok: true,
+            role: NumOf(profile.role, 0),
+            army: PublicArmy(profile.army),
+            garrisons: profile.garrisons !== undefined ? profile.garrisons : {},
+            profile: PublicProfile(profile),
+        });
+    }
+
+    private MarchJson(profile: any, replayed: boolean, eta: number): string {
+        const army = profile.army;
+        const march = army.march !== undefined ? army.march : {};
+        return EncodeJsonSafe({
+            ok: true,
+            replayed: replayed,
+            request_id: march.request_id !== undefined ? "" + march.request_id : "",
+            sources: army.sources !== undefined ? army.sources : [],
+            to: { x: NumOf(march.to_x, 0), y: NumOf(march.to_y, 0) },
+            eta_ms: eta,
+            army: PublicArmy(army),
+            profile: PublicProfile(profile),
+        });
+    }
+
+    private EventsJson(army: any, events: any[], nextSeq: number, rebased: boolean): string {
+        return EncodeJsonSafe({
+            ok: true,
+            rebased: rebased,
+            events: events,
+            next_seq: nextSeq,
+            arrived: ArrivedList(army.sources, army.arrived),
+            army: PublicArmy(army),
+        });
+    }
+
+    private CallWorld(method: string, payload: string): WorldCallResult {
+        if (this.worldsimAddr === "") {
+            return { transport: false, data: undefined, error: "worldsim_addr_empty" };
+        }
+        const r = CallResolvedAddr(this.worldsimAddr, method, payload, 3000, this.worldsimAuth);
+        if (!r.ok) {
+            return { transport: false, data: undefined, error: r.error };
+        }
+        return { transport: true, data: r.data, error: "" };
+    }
+
+    private Decode(s: string | undefined): any {
+        if (s === undefined || this.codec === undefined) {
+            return undefined;
+        }
+        return this.codec.decode(s);
+    }
+
     private FightJson(profile: any, bid: number, summary: ReportSummary, replayed: boolean): string {
         const key = "" + bid;
         return EncodeJsonSafe({
@@ -419,6 +899,12 @@ class CampaignApp extends ServiceApp {
             if (doc.claims === undefined) {
                 doc.claims = {};
             }
+            if (doc.army === undefined) {
+                doc.army = {};
+            }
+            if (doc.garrisons === undefined) {
+                doc.garrisons = {};
+            }
             return doc;
         }
         return {
@@ -432,6 +918,8 @@ class CampaignApp extends ServiceApp {
             last_battle_id: 0,
             requests: {},
             claims: {},
+            army: {},
+            garrisons: {},
         };
     }
 
@@ -451,6 +939,8 @@ class CampaignApp extends ServiceApp {
                 last_battle_id: NumOf(profile.last_battle_id, 0),
                 requests: profile.requests,
                 claims: profile.claims,
+                army: profile.army !== undefined ? profile.army : {},
+                garrisons: profile.garrisons !== undefined ? profile.garrisons : {},
                 updated_ms: WallMs(),
             },
         }, true, 3000);
@@ -513,6 +1003,24 @@ function PublicProfile(profile: any): any {
         battles: NumOf(profile.battles, 0),
         wins: NumOf(profile.wins, 0),
         lastBattleId: NumOf(profile.last_battle_id, 0),
+    };
+}
+
+function PublicArmy(army: any): any {
+    if (army === undefined || army === null) {
+        return {};
+    }
+    return {
+        role: NumOf(army.role, 0),
+        sources: army.sources !== undefined ? army.sources : [],
+        home: army.home !== undefined ? army.home : { x: 0, y: 0 },
+        pos: army.pos !== undefined ? army.pos : { x: 0, y: 0 },
+        status: army.status !== undefined ? "" + army.status : "",
+        march: army.march !== undefined ? army.march : {},
+        arrived: army.arrived !== undefined ? army.arrived : {},
+        cursor: NumOf(army.cursor, 0),
+        world_epoch: army.world_epoch !== undefined ? "" + army.world_epoch : "",
+        battle_id: NumOf(army.battle_id, 0),
     };
 }
 

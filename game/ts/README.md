@@ -15,7 +15,7 @@ game/ts/src/
 │  ├─ army_core.ts       # P1 军团 source/行军/到达事实/6 source（路线 2）
 │  └─ stage_core.ts      # 关卡/阵容校验/奖励计算（待实现）
 └─ service/
-   └─ campaign_srv.ts    # 服务装配：Mongo/battle_orch/worldsim（P0.5 已有）
+   └─ campaign_srv.ts    # 服务装配：Mongo/battle_orch/worldsim（P0.5 + P1.1）
 ```
 
 - `core` 不允许 import skynet/sngo/db；用纯函数 + 注入。
