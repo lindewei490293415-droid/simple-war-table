@@ -33,7 +33,15 @@ func (a *app) handleArmy(w http.ResponseWriter, r *http.Request) {
 		}
 		stage = n
 	}
-	out, err := a.campaign.Call("ARMY_ENSURE "+strconv.Itoa(role)+"|"+strconv.Itoa(stage), 20*time.Second)
+	cmd := "ARMY_STATE " + strconv.Itoa(role)
+	if r.URL.Query().Get("state") == "" {
+		// Default keeps the P1.1 contract: first call projects army + garrison.
+		// `state=1` is the read-only poll used by the war table page.
+		if r.URL.Query().Get("ensure") != "" {
+			cmd = "ARMY_ENSURE " + strconv.Itoa(role) + "|" + strconv.Itoa(stage)
+		}
+	}
+	out, err := a.campaign.Call(cmd, 20*time.Second)
 	if err != nil {
 		writeJSONError(w, http.StatusBadGateway, "campaign", err.Error())
 		return

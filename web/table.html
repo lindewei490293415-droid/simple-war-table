@@ -1,0 +1,76 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>WAR TABLE · 战争桌</title>
+  <link rel="stylesheet" href="/table.css">
+  <script type="importmap">{"imports":{"three":"https://cdn.jsdelivr.net/npm/three@0.160.0/build/three.module.js"}}</script>
+</head>
+<body>
+  <header class="hud">
+    <div class="brand">
+      <span class="mark">WT</span>
+      <div>
+        <h1>WAR TABLE</h1>
+        <p>P1.3 · worldsim 战争桌</p>
+      </div>
+    </div>
+    <div class="chips" aria-live="polite">
+      <span id="stConn" class="chip">LOADING</span>
+      <span id="stRole" class="chip">role —</span>
+      <span id="stArmy" class="chip">军团 —</span>
+      <span id="stRes" class="chip">金 — / 经验 —</span>
+      <span id="stWs" class="chip">ws —</span>
+      <span id="stErr" class="chip">errors 0</span>
+    </div>
+    <div class="nav">
+      <a class="navlink" href="/lineup.html">布阵</a>
+      <a class="navlink" href="/index.html">战斗</a>
+      <a class="navlink" href="/world.html">世界流</a>
+      <button id="reload" type="button">重载</button>
+    </div>
+  </header>
+
+  <main class="stage">
+    <div id="canvasHost"></div>
+
+    <section id="panel" class="panel">
+      <div id="hint" class="hint">登录后：点击蓝色军团 → 点击地面行军。</div>
+
+      <div id="engage" class="engage" hidden>
+        <h2>据点战 <span id="stageTag" class="tag">stage 1</span></h2>
+        <p class="hint">军团已抵达据点，选择阵型开战（9×9 格，我方左 4 列）。</p>
+        <div class="formations" id="formations">
+          <button class="formation" data-lineup="1,0,2;2,4,2;3,8,2">守阵 · 实测可胜<br><small>col2 rows 0/4/8</small></button>
+          <button class="formation" data-lineup="1,4,1;2,2,2;3,6,2">均衡 · P0.5<br><small>col1/2</small></button>
+          <button class="formation" data-lineup="1,4,3;2,2,3;3,6,3">激进 · 前压<br><small>col3</small></button>
+        </div>
+        <div class="row">
+          <button id="btnEngage" type="button" disabled>开战</button>
+          <span id="engageMsg" class="msg"></span>
+        </div>
+        <div id="result" class="result" hidden>
+          <div class="verdict" id="verdict">—</div>
+          <div class="stats">
+            battle <span id="rBattle">—</span> · frames <span id="rFrames">—</span> ·
+            units <span id="rUnits">—</span> · alive <span id="rAlive">—</span> ·
+            reward <span id="rReward">—</span>
+          </div>
+          <div class="row">
+            <button id="btnClaim" type="button">领取奖励</button>
+            <span id="claimMsg" class="msg"></span>
+          </div>
+          <div class="stageWrap" id="stageWrap" hidden>
+            <p class="hint">battle3d 回放（BFF 已热切换本场战报）：</p>
+            <iframe id="stage" title="battle3d replay" src=""></iframe>
+          </div>
+        </div>
+      </div>
+    </section>
+  </main>
+
+  <aside id="log" class="log" aria-live="polite"></aside>
+  <script type="module" src="/table.js"></script>
+</body>
+</html>

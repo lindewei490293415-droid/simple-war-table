@@ -54,8 +54,23 @@
   `__b3dErrors=[]` / lit 9216/9216；金 130→230、经验 40→70。
 - 入口：`http://127.0.0.1:18080/lineup.html`（BFF 需带 `-campaign`，见 bridge/README）。
 
+## 已实现（P1.3，2026-12-03）
+
+- `table.html` / `table.js` / `table.css`：3D 战争桌（P1 路线 2 的前端竖切）。
+  - Three.js（CDN importmap，与 battle3d 同源 0.160.0）+ 自写轨道相机（拖拽旋转/
+    滚轮缩放）+ raycast 点选（拖拽阈值区分点击）；
+  - 登录 → `GET /api/world/stream`（WS）→ 实体分类（军团 `c=0&&lv=1` / 守军
+    `c=1&&lv=1` / 城市 `c=0&&lv>=2` / NPC `c>=4`；BFF omitempty 按 `(d.c||0)` 判零）；
+  - 点军团 → 点地面 `POST /api/march` → 旗标插值 + 目的地环；
+    `/api/army/events` 轮询（1.4s）确认到达；`/api/army` 轮询（5.2s，只读）刷新据点；
+  - 到达据点出布阵面板（3 预设阵型）→ `POST /api/engage` → 结果 + battle3d iframe
+    → `POST /api/claim`；`window.__wt` 供 e2e（含 `probe()` canvas 探针）。
+- 入口：`http://127.0.0.1:18080/table.html`（需容器内 gate + 隧道 20031/20035/21038）。
+- 验收：`node e2e/table_check.mjs` → `[WT-TABLE] PASS`（实测 900050 胜/173 帧、
+  console 零错误、截图 `build/e2e/table.png`）。
+
 ## 下一步
 
-1. P1：战争桌（3D 沙盘/军团/行军），布阵页从结算回路升级为出征入口。
-2. 拖放、英雄池/职业/克制提示、多套阵容存档。
+1. P1.4：`e2e/p1.ps1` 一键回路。
+2. 战争桌增强：拖放/英雄池、多套阵容、城市点击详情、镜头跟随军团。
 3. P2：battle3d 实时注入/镜头过渡。

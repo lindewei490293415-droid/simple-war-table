@@ -109,7 +109,7 @@ function Sync-World() {
     Ensure-Dirs
     if ($Reset) {
         Step "reset world state"
-        Invoke-Ssh "rm -f $RemoteP1/world.state.json $RemoteP1/world.state.json.bak $RemoteP1/world.live.json $RemoteP1/world.events.wal $RemoteP1/verify_seq"
+        Invoke-Ssh "rm -f $RemoteP1/world.state.json $RemoteP1/world.state.json.bak $RemoteP1/world.state.json.requests.jsonl $RemoteP1/world.live.json $RemoteP1/world.events.wal $RemoteP1/world.tick.wal $RemoteP1/verify_seq"
     }
     Copy-ToRemote (Join-Path $Root "deploy/world/p1.initial.json") "$RemoteP1/world.initial.json"
 }

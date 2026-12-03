@@ -28,8 +28,19 @@ func newCampaignClient(console string, timeout time.Duration) *campaignClient {
 
 // Call runs one campaign debug command and returns its raw single-line output.
 // The service address is resolved per call (`list`), so a campaign restart does
-// not leave a stale address in the BFF.
+// not leave a stale address in the BFF. Transient dial failures are retried
+// once: every product command is idempotent (request_id / battle_id / chunk),
+// so a retry can never double-apply.
 func (c *campaignClient) Call(cmd string, timeout time.Duration) (string, error) {
+	out, err := c.callOnce(cmd, timeout)
+	if err != nil && strings.Contains(err.Error(), "dial") {
+		time.Sleep(200 * time.Millisecond)
+		return c.callOnce(cmd, timeout)
+	}
+	return out, err
+}
+
+func (c *campaignClient) callOnce(cmd string, timeout time.Duration) (string, error) {
 	service, err := c.serviceAddr()
 	if err != nil {
 		return "", err

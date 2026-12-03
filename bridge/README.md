@@ -76,7 +76,7 @@ cd ../..
 | 已实现 | POST | `/api/battle/start` | 布阵开战：`{role, request_id, lineup[3]}` → 战报 + 回放；慢战斗 504 `pending` + `battle_id`（同 `request_id` 重试） |
 | 已实现 | POST | `/api/claim` | 领奖：`{role, battle_id}`；同一 battle 只入账一次 |
 | 已实现 | GET | `/api/profile` | 档案：`?role=` → 金/经验/战绩 |
-| 已实现 | GET | `/api/army` | P1.1 军团/守军：`?role=&stage=`（首次调用幂等投影） |
+| 已实现 | GET | `/api/army` | P1.1 军团/守军：默认只读 `ARMY_STATE`；`?ensure=1` 首次投影 |
 | 已实现 | POST | `/api/march` | P1.1 行军：`{role,request_id,to:{x,y}}` → `WorldSimMove` ×3 |
 | 已实现 | GET | `/api/army/events` | P1.1 到达事实：`?role=&since=` → `events/arrived` |
 | 已实现 | POST | `/api/engage` | P1.2 布阵开战：`{role,request_id,stage,lineup[3]}` → Deploy + 6v6 + 回放 |
@@ -160,8 +160,17 @@ ssh -N -L 21038:127.0.0.1:21038 -p 1000 -i D:/ssh_key/id_rsa root@127.0.0.1
   `auto_encounter=0`；gateway 需 `--battle-addr`。
 - 提示：若 `replay_error`，用 `-node <绝对路径>` 启动 BFF。
 
-## 下一步（P1.3）
+## P1.3 战争桌（已完成 2026-12-03）
 
-1. Three.js 战争桌：点军团 → 点目的地 → world WS 位置 → 到达出布阵入口 → `/api/engage`。
-2. `e2e/p1.ps1` 一键回路（P1.4）。
-3. 正式 RPC/HTTP 替换调试控制台通道（D16 偿还项）。
+- `web/table.html`：登录 → `/api/world/stream` → 实体分类 → 点选军团 →
+  `POST /api/march` → `/api/army/events` 轮询确认到达 → `POST /api/engage` →
+  battle3d iframe → `POST /api/claim`。
+- `/api/army` 默认只读（`ARMY_STATE`），`?ensure=1` 才投影；campaign 的
+  `EnsureGarrison` 只在首次创建时投影（轮询不再打 worldsim RPC）。
+- BFF `campaignClient.Call` 对 dial 类失败重试一次（产品命令全部幂等）。
+- 验收：`node e2e/table_check.mjs` → `[WT-TABLE] PASS`。
+
+## 下一步（P1.4）
+
+1. `e2e/p1.ps1` 一键回路（容器/全栈/隧道/BFF 编排 + API + 战争桌浏览器断言 + 截图）。
+2. 正式 RPC/HTTP 替换调试控制台通道（D16 偿还项）。

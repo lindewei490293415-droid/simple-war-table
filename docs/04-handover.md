@@ -89,13 +89,28 @@
    - 实测：900044~900048 五场 6v6（frames 96~183）；同 rid `replayed=true`、
      `claimed=true`；首胜 900048（col2 rows 0/4/8，183 帧）守军 `defeated=true`，
      再 engage 返回 `garrison_defeated`；`p1.ps1 -Action army` 回归 PASS。
+14. P1.3 战争桌跑通（2026-12-03）：
+   - `web/table.html/js/css`：Three.js（CDN importmap，同 battle3d）+ 自写轨道相机
+     + raycast 点选；登录 → `/api/world/stream` → 实体分类（军团/守军/城市/NPC）→
+     点军团 → 点地 `/api/march` → events 轮询确认到达 → 布阵面板（3 预设阵型）→
+     `/api/engage` → battle3d iframe → claim；
+   - 实体分类约定：军团 `c=0&&lv=1`（worldsim spawn level=1）、守军 `c=1&&lv=1`、
+     城市 `c=0&&lv>=2`（world 表）、NPC `c>=4`；BFF omitempty 导致 color=0 缺字段，
+     前端按 `(d.c||0)` 判零；
+   - world 表更新：城市 level 升至 2~4、NPC color 改 4/5（分类互斥）；
+   - `/api/army` 默认改只读（`ARMY_STATE`），`ensure=1` 才投影；`EnsureGarrison`
+     只在首次创建时投影（轮询不再打 3 次 worldsim RPC）；
+   - BFF campaign Call 对 dial 类失败重试一次（全部命令幂等）；
+   - 实测 `e2e/table_check.mjs` PASS：15 实体分类 3/6/3/3、canvas `lit=794/4096`、
+     engage 900050 胜/173 帧/iframe 嵌入、领奖 +100/+30、console 零错误、
+     截图 `build/e2e/table.png`。
 
 ## 2. 当前状态
 
 | 项 | 状态 |
 |---|---|
 | 运行代码 | **P0.1~P0.6 完整回路**（campaign/布阵/结算/e2e + world 流 + battle3d） |
-| P1 | **路线 2**（worldsim 权威）；P1.0~P1.2 已完成（接线/行军/6v6），P1.3~P1.4 待做 |
+| P1 | **路线 2**（worldsim 权威）；P1.0~P1.3 已完成（接线/行军/6v6/战争桌），P1.4 待做 |
 | 设计/交接文档 | 完成（本目录 + `07-p1-wartable.md`） |
 | 上游 submodule | 已钉（见 `versions.json` / `git submodule status`） |
 | overlay 构建脚本 | 已实现 `build.ps1`（全量 212 Lua；tslua `7.1.0+da9ae99`） |
@@ -143,7 +158,7 @@
      `campaign_profiles.army`；BFF `/api/army`、`/api/march`、`/api/army/events`；
    - P1.2 到达/6v6（已完成 2026-12-03）：上游 `BattleOrchDeploy`（U2 `0b8c281`）、
      campaign `ARMY_ENGAGE`、BFF `/api/engage`、`battle_orch_auto_encounter=0`（C1）；
-   - P1.3 3D 战争桌：Three.js 沙盘 + 点选/下令 + world WS；
+   - P1.3 3D 战争桌（已完成 2026-12-03）：`web/table.*` + `e2e/table_check.mjs`；
    - P1.4 `e2e/p1.ps1` 一键回路。
    - 细节/判据/跨仓任务见 [07-p1-wartable.md](07-p1-wartable.md)。
 
@@ -176,6 +191,8 @@ powershell -NoProfile -File deploy\dev.ps1 -Action stop
 powershell -NoProfile -File deploy\p1.ps1 -Action all -Reset   # P1 worldsim→gateway 接线
 powershell -NoProfile -File deploy\p1.ps1 -Action battle        # battle-service + battle_orch
 powershell -NoProfile -File deploy\p1.ps1 -Action army          # 军团/行军/到达/幂等
+# P1.3 战争桌：容器内 gate（launcher/gate）+ 隧道 20031/20035/21038 + BFF 后
+node e2e/table_check.mjs --stage-x 2600 --stage-y 2000 --screenshot build/e2e/table.png
 ```
 
 P0.2 / P0.3 BFF：

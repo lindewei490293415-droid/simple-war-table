@@ -892,7 +892,23 @@ class CampaignApp extends ServiceApp {
     private EnsureGarrison(profile: any, stage: number): string {
         const key = "" + stage;
         const existing = profile.garrisons[key];
-        if (existing !== undefined && (existing.defeated === true || NumOf(existing.battle_id, 0) > 0)) {
+        // Spawn only on first materialisation: the garrison never marches, but a
+        // re-project of a moved/defeated-free garrison costs 3 worldsim RPCs on
+        // every /api/army poll; after a world reset use GARRISON_ENSURE/ARMY_RESET.
+        if (existing !== undefined && existing.sources !== undefined) {
+            if (existing.pos === undefined) {
+                const anchor = StageAnchor(stage);
+                if (anchor === undefined) {
+                    return "ERR|bad_stage";
+                }
+                existing.pos = { x: anchor.x, y: anchor.y };
+            }
+            if (existing.defeated === undefined) {
+                existing.defeated = false;
+            }
+            if (existing.battle_id === undefined) {
+                existing.battle_id = 0;
+            }
             return "";
         }
         const anchor = StageAnchor(stage);
@@ -906,25 +922,13 @@ class CampaignApp extends ServiceApp {
                 return "ERR|garrison_spawn_" + plan[i].source + ":" + res;
             }
         }
-        if (existing === undefined || existing.sources === undefined) {
-            profile.garrisons[key] = {
-                stage: stage,
-                sources: GarrisonSources(stage),
-                pos: { x: anchor.x, y: anchor.y },
-                defeated: false,
-                battle_id: 0,
-            };
-        } else {
-            if (existing.pos === undefined) {
-                existing.pos = { x: anchor.x, y: anchor.y };
-            }
-            if (existing.defeated === undefined) {
-                existing.defeated = false;
-            }
-            if (existing.battle_id === undefined) {
-                existing.battle_id = 0;
-            }
-        }
+        profile.garrisons[key] = {
+            stage: stage,
+            sources: GarrisonSources(stage),
+            pos: { x: anchor.x, y: anchor.y },
+            defeated: false,
+            battle_id: 0,
+        };
         return "";
     }
 

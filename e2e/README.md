@@ -67,6 +67,16 @@ powershell -NoProfile -File e2e\p0.ps1 -Rebuild        # 先 build+sync+重启 c
 - 实测：900036（负/103 帧）、900037（胜/113 帧，脚本冷启动 BFF 后跑通），
   `lit=9216/9216`、末帧可渲染、重复领奖不入账。
 
+## 已跑通（P1.3，2026-12-03）
+
+- `e2e/table_check.mjs`：零依赖 CDP 战争桌验收（headless Edge/Chrome + swiftshader）。
+  断言链：`__wt.ready` → BFF 登录 + world 流连接 → 帧到达 → 实体分类
+  （army3/city6/npc3/garrison3，共 15）→ canvas `probe()` `lit>0` →
+  行军（select → `/api/march` → marching → 到达 pos 精确匹配）→ 布阵面板出现 →
+  `/api/engage` → 战报 + battle3d iframe → claim（幂等）→ console/异常零、
+  无 4xx（favicon 与 events 轮询瞬时 5xx 豁免）→ 截图 `build/e2e/table.png`。
+  实测：900050 胜 / 173 帧，`lit=794/4096`，`[WT-TABLE] PASS`。
+
 ## 手段
 
 - 复用上游：`simple-battle-go/scripts/e2e-replay.ps1`（录制+转码+页面检查）、
@@ -76,5 +86,5 @@ powershell -NoProfile -File e2e\p0.ps1 -Rebuild        # 先 build+sync+重启 c
 
 ## 下一步
 
-1. P1：战争桌 + `POST /api/march` + 世界流战斗锚点。
+1. P1.4：`e2e/p1.ps1` 一键回路（容器/全栈/隧道/BFF 编排 + API 断言 + 战争桌浏览器检查）。
 2. e2e 增加「服务重启后档案恢复」与浏览器 console 全量收集。

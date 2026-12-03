@@ -103,11 +103,24 @@ powershell -NoProfile -File deploy\p1.ps1 -Action army     # ENSURE -> MARCH -> 
   再 engage 返回 `garrison_defeated`。
 - 若 BFF 报 `replay_error`，用 `-node <绝对路径>` 启动（PATH 里的 node 可能是 shim）。
 
+## P1.3 战争桌（已完成 2026-12-03）
+
+- 页面 `web/table.html`（`http://127.0.0.1:18080/table.html`）：Three.js 沙盘 +
+  点军团 → 点地行军 → 到达出布阵面板 → `/api/engage` → battle3d iframe → claim。
+- 前置（P1 栈拓扑）：容器内 gate（`launcher/gate`，20031，`stream_addr=20035` 对齐
+  容器内 gateway）+ 宿主机隧道 **20031 / 20035 / 21038**（登录与 WS 都要 20035）。
+- 实体分类约定（worldsim 事实）：军团 `c=0&&lv=1`、守军 `c=1&&lv=1`、
+  城市 `c=0&&lv>=2`（world 表 level 已升到 2~4）、NPC `c>=4`。
+- 验收：`node e2e/table_check.mjs --stage-x 2600 --stage-y 2000
+  --screenshot build/e2e/table.png` → `[WT-TABLE] PASS`（登录/WS/分类/canvas/
+  行军到达/engage/claim/console 零错误）。
+- 世界重置后：军团/守军 bookkeeping 仍在 Mongo；`ARMY_RESET 26045` →
+  `GET /api/army?ensure=1` 重新投影（`p1.ps1 -Action all -Reset` 不清 Mongo）。
+
 ## 待实现
 
-1. P1.3：Three.js 战争桌（点军团 → 点目的地 → WS 位置 → 到达出布阵入口）。
-2. P1.4：`e2e/p1.ps1` 一键回路。
-3. P3：守军/玩家数值与阵容调参（当前 4/5/6 强于 1/2/3，col2 rows 0/4/8 可胜）。
+1. P1.4：`e2e/p1.ps1` 一键回路（起全栈 → 行军 → engage → 战争桌断言 → 截图）。
+2. P3：守军/玩家数值与阵容调参（当前 4/5/6 强于 1/2/3，col2 rows 0/4/8 可胜）。
 
 ## 纪律
 
