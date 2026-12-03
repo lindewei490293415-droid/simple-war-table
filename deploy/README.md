@@ -50,38 +50,34 @@ cd ..
 P0.2 联调还要求：容器内 gate（20031）+ 20031 SSH 隧道 + 宿主机 gateway
 （`--world-synth`，20035）；完整命令见 `bridge/README.md` 的“本地联调”。
 
-## P1 世界接线（路线 2，2026-12-03）
+## P1 世界接线（路线 2，已完成 2026-12-03）
 
 世界权威在 worldsim；gateway 只读 `--world-data` 快照。所有 Lua/Go 服务放容器，
 宿主机只跑 BFF + 隧道（20031 / 20035 / 21038）。
 
-```bash
-# 容器内
-/app/simple-battle-go/bin/worldsim \
-  --init /app/simple-server/p1/world.initial.json \
-  --out  /app/simple-server/p1/world.live.json \
-  --state /app/simple-server/p1/world.state.json \
-  --tick 100ms --npc-speed 100 --contact-radius 10 \
-  --ctrl-listen 127.0.0.1:50060 --rpc-listen 127.0.0.1:50061
-
-/app/simple-battle-go/bin/gateway \
-  --listen 127.0.0.1:20035 \
-  --secret ss-local-dev-4f8c1e2a --battle-secret ss-local-dev-4f8c1e2a \
-  --battle-addr 127.0.0.1:50051 --ctrl-listen 127.0.0.1:50062 \
-  --world-data /app/simple-server/p1/world.live.json --world-reload 1s \
-  --world-battles=false --role-units=false
+```powershell
+powershell -NoProfile -File deploy\p1.ps1 -Action all -Reset
 ```
 
-- `--role-units=false` 依赖上游 U1（`simple-battle-go` 新增开关）；未合入前先不传。
+`p1.ps1` 做四件事：交叉编译 gateway/worldsim 并装进容器 → 下发
+`deploy/world/p1.initial.json` → 起 worldsim + gateway → 验证（实体数对拍、
+活体 spawn 触发 reload、快照 md5 变化）。单步可用
+`-Action build|sync|start|verify|status|stop`。
+
+实测（2026-12-03）：worldsim 9 单位 → gateway `entities=9`、`role_units=false`；
+worldsim 线控 `spawn 990001` 后 gateway `world data reloaded: entities=10`。
+
+- `--role-units=false` 需要上游 U1（`simple-battle-go 7e50be1`，已合入）。
 - `--world-battles=false`：worldsim 已持有战场行，gateway 不重复投影。
 - `battle_orch_auto_encounter=0`（C1）：P1 的 6v6 由 campaign 显式触发（D20）。
-- 世界初始表 `p1/world.initial.json` 由本仓 `deploy/world/` 提供（P1.0）。
+- 世界初始表 `deploy/world/p1.initial.json`（6 城市 + 3 NPC）。
 - 完整设计/判据见 `docs/07-p1-wartable.md`。
 
 ## 待实现
 
-1. P1.0：`deploy/world/p1.initial.json` + 全栈启动脚本（worldsim/gateway/battle-service/battle_orch）。
-2. P1.2：上游 `BattleOrchDeploy`（阵型更新）与 `battle_orch_auto_encounter=0` 的配置落地。
+1. P1.1：campaign `ARMY_ENSURE/MARCH/EVENTS` + BFF `/api/army`、`/api/march`、`/api/army/events`。
+2. P1.2：上游 `BattleOrchDeploy`（U2）、campaign `ARMY_ENGAGE`、BFF `/api/engage`、
+   `battle_orch_auto_encounter=0`（C1）。
 
 ## 纪律
 

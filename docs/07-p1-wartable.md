@@ -167,8 +167,18 @@ claim 成功 → 前端回战争桌
 
 所有 Lua/Go 服务放容器 `gsvip`；宿主机只跑 BFF + 三条 SSH 隧道。
 
+**一键（P1.0 已实现）**：
+
+```powershell
+powershell -NoProfile -File deploy\p1.ps1 -Action all -Reset
+# build: 交叉编译 gateway/worldsim 到容器；sync: 下发 deploy/world/p1.initial.json
+# start: worldsim(50060/50061) + gateway(20035/50062)
+# verify: 实体数对拍 + 活体 spawn 触发 reload + 快照移动
+```
+
+手动等价命令（容器内，二进制在 `/app/simple-battle-go/bin`）：
+
 ```bash
-# 容器内（二进制在 /app/simple-battle-go/bin）
 worldsim \
   --init /app/simple-server/p1/world.initial.json \
   --out  /app/simple-server/p1/world.live.json \
@@ -206,7 +216,7 @@ ssh -N -L 21038:127.0.0.1:21038 -p 1000 -i D:/ssh_key/id_rsa root@127.0.0.1
 
 | 阶段 | 判据 |
 |---|---|
-| P1.0 世界接线 | worldsim `--out` 单位数 = gateway `/api/health` 世界实体数（扣除 gateway 自己的角色军团，应为 0）；`world.html` 位置随 worldsim tick 变化 |
+| P1.0 世界接线（已完成 2026-12-03） | worldsim `--out` 单位数 = gateway `/api/health` 世界实体数（扣除 gateway 自己的角色军团，应为 0）；`world.html` 位置随 worldsim tick 变化。实测：worldsim 9 → gateway `entities=9`、`role_units=false`；活体 spawn 后 gateway `entities=10`；快照 md5 连续变化 |
 | P1.1 军团/行军 | `/api/army` 3 单位 camp 0；`/api/march` 后 3 个 source 位置单调接近目标，到达误差 ≤1 tick；同 `request_id` 重放 `replayed=true` 且不重复开战 |
 | P1.2 到达/6v6 | `ARMY_EVENTS` 3 个 `unit_arrived` 后 status=idle；`/api/engage` 返回 `units=6/camps=[0,1]/frames>0`；重复 engage 同 rid 返回原 battle |
 | P1.3 3D 战争桌 | 点击军团→点目的地→WS 位置连续变化；到达后出现布阵入口；console 零错误、canvas 非空 |
@@ -216,9 +226,9 @@ ssh -N -L 21038:127.0.0.1:21038 -p 1000 -i D:/ssh_key/id_rsa root@127.0.0.1
 
 | 批次 | 内容 | 验证 |
 |---|---|---|
-| **P1-doc**（本批） | 本文 + D19~D21 + 路线图/交接/端口文档 | 文档一致性检查 |
-| **P1-core**（本批） | `game/ts/src/core/army_core.ts` + 单测（source/行军/事件/接触/6 source） | `node --test`、overlay 212 Lua |
-| P1.0 | `deploy/world/p1.initial.json`、全栈启动脚本、gateway `--role-units=false`（上游 U1）、worldsim→gateway 实跑 | 世界实体数对拍 |
+| **P1-doc**（已完成 2026-12-03） | 本文 + D19~D21 + 路线图/交接/端口文档 | 文档一致性检查 |
+| **P1-core**（已完成 2026-12-03） | `game/ts/src/core/army_core.ts` + 单测（source/行军/事件/接触/6 source） | `node --test` 16/16、overlay 212 Lua |
+| P1.0 | `deploy/world/p1.initial.json`、`deploy/p1.ps1`、gateway `--role-units=false`（上游 U1）、worldsim→gateway 实跑 | 已完成：9 → 9、spawn → 10、`role_units=false` |
 | P1.1 | campaign `ARMY_ENSURE/MARCH/EVENTS` + `campaign_profiles.army`；BFF `/api/army`、`/api/march`、`/api/army/events` | 位置推进/到达断言 |
 | P1.2 | 上游 `BattleOrchDeploy`（U2）；campaign `ARMY_ENGAGE`；BFF `/api/engage`；`battle_orch_auto_encounter=0`（产品部署配置，C1） | 6v6 战报 + 幂等 |
 | P1.3 | `web/` Three.js 战争桌（城市/据点/军团/相机/点选/下令） | 浏览器验收 |
@@ -228,14 +238,14 @@ ssh -N -L 21038:127.0.0.1:21038 -p 1000 -i D:/ssh_key/id_rsa root@127.0.0.1
 
 | 编号 | 仓库 | 内容 |
 |---|---|---|
-| U1 | `simple-battle-go` | gateway `--role-units`（默认 true；P1 传 false，登录不再建自带军团） |
+| U1 | `simple-battle-go` | gateway `--role-units`（默认 true；P1 传 false，登录不再建自带军团）。**已完成 `7e50be1`** |
 | U2 | `simple-server` | `BattleOrchDeploy`：批量更新 idle 单位的 `gx/gy`（按 source 列表，幂等），供 9×9 阵型使用 |
 | U3（可选） | `simple-battle-go` | worldsim `WorldSimDespawn`：据点清除后移除守军（P1 可先只记 `defeated`，不删单位） |
 | C1 | 本仓部署 | `battle_orch_auto_encounter=0` 的配置落地方式（产品 `deploy/config` 覆盖，或上游加开关） |
 
 ## 11. 风险与开放问题
 
-- **gateway 自带军团**：不改 U1 会出现两套玩家军团；P1.0 前必须解决。
+- **gateway 自带军团**：已解决（U1 `7e50be1`，P1.0 实测 `role_units=false`）。
 - **阵型更新**：没有 U2 就只能用默认 gx/gy，9×9 布阵失去意义。
 - **自动遭遇**：`auto_encounter=1` 会在到达时先打 1v1；C1 必须先落地。
 - **快照延迟**：worldsim `--out` 默认 1s 级，行军视觉有约 1s 滞后；P1 可接受，P2 换实时尾部。

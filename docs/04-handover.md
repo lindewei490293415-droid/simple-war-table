@@ -63,13 +63,20 @@
    - 设计/接口/判据/任务拆解见 [07-p1-wartable.md](07-p1-wartable.md)；
    - 纯逻辑 `game/ts/src/core/army_core.ts` + 8 个单测已落（`node --test` 16/16，
      overlay 212 Lua）。
+11. P1.0 世界接线跑通（2026-12-03）：
+   - 上游 `simple-battle-go 7e50be1`：gateway `--role-units`（默认 true；P1 传 false）；
+   - `deploy/world/p1.initial.json`（6 城市 + 3 NPC）+ `deploy/p1.ps1`
+     （build/sync/start/verify/status/stop/all）；
+   - 实测：worldsim 9 单位 → gateway `entities=9`、`role_units=false`；
+     worldsim 线控 `spawn 990001` 后 gateway `world data reloaded: entities=10`；
+     快照 md5 连续变化（NPC 巡逻）。
 
 ## 2. 当前状态
 
 | 项 | 状态 |
 |---|---|
 | 运行代码 | **P0.1~P0.6 完整回路**（campaign/布阵/结算/e2e + world 流 + battle3d） |
-| P1 | **路线 2 已拍板**（worldsim 权威）；`army_core` + 设计已落，P1.0~P1.4 待做 |
+| P1 | **路线 2**（worldsim 权威）；P1.0 世界接线已完成，P1.1~P1.4 待做 |
 | 设计/交接文档 | 完成（本目录 + `07-p1-wartable.md`） |
 | 上游 submodule | 已钉（见 `versions.json` / `git submodule status`） |
 | overlay 构建脚本 | 已实现 `build.ps1`（全量 212 Lua；tslua `7.1.0+da9ae99`） |
@@ -110,8 +117,9 @@
    - 自动起 campaign/隧道/BFF，输出 `[WT-E2E] PASS ...` 与 `build/e2e/<bid>.png`；
    - 无浏览器时 `-SkipBrowser` 或自动 SKIP（不判红）。
 7. **P1 战争桌**（下一步，路线 2）：
-   - P1.0 世界接线：`deploy/world/p1.initial.json`、worldsim `--out` → gateway
-     `--world-data --world-reload`、gateway `--role-units=false`（上游 U1）、全栈启动脚本；
+   - P1.0 世界接线（已完成 2026-12-03）：`deploy/world/p1.initial.json`、
+     `deploy/p1.ps1`、worldsim `--out` → gateway `--world-data --world-reload`、
+     gateway `--role-units=false`（上游 U1 `7e50be1`）；
    - P1.1 军团/行军：campaign `ARMY_ENSURE/MARCH/EVENTS` + `campaign_profiles.army`；
      BFF `/api/army`、`/api/march`、`/api/army/events`；
    - P1.2 到达/6v6：上游 `BattleOrchDeploy`（U2）、campaign `ARMY_ENGAGE`、
@@ -146,6 +154,7 @@ powershell -NoProfile -File build.ps1
 powershell -NoProfile -File deploy\dev.ps1 -Action all
 powershell -NoProfile -File deploy\dev.ps1 -Action status
 powershell -NoProfile -File deploy\dev.ps1 -Action stop
+powershell -NoProfile -File deploy\p1.ps1 -Action all -Reset   # P1 worldsim→gateway 接线
 ```
 
 P0.2 / P0.3 BFF：
@@ -240,7 +249,7 @@ powershell -NoProfile -File e2e\p0.ps1 -KeepServices     # 保留脚本起 BFF/�
 | 档案增长 | `requests/claims` 无上限（每场一条） | P3 滚动归档；P0 量级无影响 |
 | gate 在容器 | 20031 未映射到宿主机 | 本地 SSH 隧道（见 §5 / `bridge/README.md`） |
 | 世界权威 | worldsim 位置、battle_orch 战斗态 | 按 01 §2 分工，不合并（D19） |
-| P1 gateway 自带军团 | 登录会建 2 个 role 军团，与 campaign 投影重复 | 上游 U1 `--role-units=false`（P1.0） |
+| P1 gateway 自带军团 | 已解决：上游 U1 `--role-units=false`（`7e50be1`），P1.0 实测 `role_units=false` | P1 栈统一传 false |
 | P1 阵型更新 | `BattleOrchSpawn` 幂等，不能改 `gx/gy` | 上游 U2 `BattleOrchDeploy`（P1.2） |
 | P1 自动遭遇 | `auto_encounter=1` 只打 1v1，会抢在布阵前 | C1 置 0（P1.2，D20） |
 | P1 快照延迟 | worldsim `--out` 1s 级 | P1 可接受；P2 换实时尾部 |

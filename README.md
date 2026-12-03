@@ -2,7 +2,8 @@
 
 > **WAR TABLE · 3D 远征** —— 基于 `simple-*` 技术栈的可玩 3D SLG 竖切。
 > 当前阶段：**P0.1~P0.6 完整回路已跑通**（overlay、world 流、battle3d 回放、真实 6v6、
-> 9×9 布阵/结算、一键 e2e）；**P1 已拍板路线 2**（worldsim 世界权威），
+> 9×9 布阵/结算、一键 e2e）；**P1 路线 2 的 P1.0 世界接线已跑通**
+> （worldsim → gateway `--world-data`，`role_units=false`）。
 > 设计见 [docs/07-p1-wartable.md](docs/07-p1-wartable.md)。
 
 ## 这是什么
@@ -113,6 +114,13 @@ ssh -N -L 21038:127.0.0.1:21038 -p 1000 -i D:/ssh_key/id_rsa root@127.0.0.1
 ```powershell
 powershell -NoProfile -File e2e\p0.ps1              # 含 headless battle3d + 截图
 powershell -NoProfile -File e2e\p0.ps1 -SkipBrowser  # 只跑 API/结算
+```
+
+P1.0 世界接线（worldsim → gateway；P1 路线 2）：
+
+```powershell
+powershell -NoProfile -File deploy\p1.ps1 -Action all -Reset
+# 实测：worldsim 9 → gateway entities=9、role_units=false；spawn 后 entities=10
 ```
 
 - `build.ps1`：overlay 全量编译（上游 `src/{framework,pb,service,share}` + `game`）。
