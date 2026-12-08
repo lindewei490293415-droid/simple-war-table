@@ -60,6 +60,7 @@ function render() {
       cell.setAttribute("role", "gridcell");
       cell.dataset.row = String(row);
       cell.dataset.col = String(col);
+      cell.dataset.cell = `${row},${col}`;
       if (col <= PLAYER_MAX_COL) cell.classList.add("own");
       if (col > PLAYER_MAX_COL) cell.classList.add("enemy");
 
@@ -104,6 +105,7 @@ function renderRoster() {
     const button = document.createElement("button");
     button.type = "button";
     button.className = "hero" + (selected === hero.id ? " active" : "");
+    button.dataset.hero = String(hero.id);
     const dot = document.createElement("span");
     dot.className = "dot";
     dot.style.setProperty("--piece", hero.color);

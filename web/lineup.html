@@ -9,23 +9,23 @@
 </head>
 <body>
   <header class="bar">
-    <div class="brand">
+    <div class="brand" data-ui="lineup.brand">
       <span class="mark">WT</span>
       <div>
         <h1>WAR TABLE</h1>
         <p>P0.5 · 布阵 → 6v6 → 结算</p>
       </div>
     </div>
-    <div class="profile" id="profile">
-      <span class="kv">role <b id="role">26045</b></span>
-      <span class="kv">gold <b id="gold">—</b></span>
-      <span class="kv">exp <b id="exp">—</b></span>
-      <span class="kv">战绩 <b id="record">—</b></span>
+    <div class="profile" id="profile" data-ui="lineup.profile">
+      <span class="kv">role <b id="role" data-ui="lineup.profile.role">26045</b></span>
+      <span class="kv">gold <b id="gold" data-ui="lineup.profile.gold">—</b></span>
+      <span class="kv">exp <b id="exp" data-ui="lineup.profile.exp">—</b></span>
+      <span class="kv">战绩 <b id="record" data-ui="lineup.profile.record">—</b></span>
     </div>
-    <nav class="nav">
-      <a href="/">battle3d 回放</a>
-      <a href="/world.html">世界流</a>
-      <button id="reloadProfile" type="button">刷新档案</button>
+    <nav class="nav" data-ui="lineup.nav">
+      <a href="/" data-ui="lineup.nav.replay">battle3d 回放</a>
+      <a href="/world.html" data-ui="lineup.nav.world">世界流</a>
+      <button id="reloadProfile" type="button" data-ui="lineup.nav.reload">刷新档案</button>
     </nav>
   </header>
 
@@ -37,11 +37,11 @@
       </div>
       <div class="board-wrap">
         <div class="axis top"><span>我方后排</span><span>战线</span><span>敌方</span></div>
-        <div class="board" id="board" role="grid" aria-label="9x9 布阵棋盘"></div>
+        <div class="board" id="board" role="grid" aria-label="9x9 布阵棋盘" data-ui="lineup.board"></div>
       </div>
-      <div class="board-foot">
-        <span id="hint">选左侧英雄，然后点亮我方区域（左 4 列）。</span>
-        <button id="random" type="button" class="ghost">随机布阵</button>
+      <div class="board-foot" data-ui="lineup.hint">
+        <span id="hint" data-ui="lineup.hint.text">选左侧英雄，然后点亮我方区域（左 4 列）。</span>
+        <button id="random" type="button" class="ghost" data-ui="lineup.hint.random">随机布阵</button>
       </div>
     </section>
 
@@ -50,33 +50,35 @@
         <h2>出征</h2>
         <span class="sub">3 个单位</span>
       </div>
-      <div class="roster" id="roster"></div>
-      <button id="start" type="button" class="primary">开 战</button>
-      <p class="msg" id="msg" aria-live="polite"></p>
+      <div class="roster" id="roster" data-ui="lineup.roster"></div>
+      <div class="engage" data-ui="lineup.engage" aria-live="polite">
+        <button id="start" type="button" class="primary" data-ui="lineup.engage.start">开 战</button>
+        <p class="msg" id="msg" data-ui="lineup.engage.msg"></p>
+      </div>
 
-      <div class="result" id="result" hidden>
+      <div class="result" id="result" data-ui="lineup.result" hidden>
         <div class="result-head">
-          <span class="verdict" id="verdict">—</span>
-          <span class="battle" id="battle">battle —</span>
+          <span class="verdict" id="verdict" data-ui="lineup.result.verdict">—</span>
+          <span class="battle" id="battle" data-ui="lineup.result.battle">battle —</span>
         </div>
         <dl class="stats">
-          <div><dt>帧数</dt><dd id="frames">—</dd></div>
-          <div><dt>单位</dt><dd id="units">—</dd></div>
-          <div><dt>存活</dt><dd id="alive">—</dd></div>
-          <div><dt>奖励</dt><dd id="reward">—</dd></div>
+          <div><dt>帧数</dt><dd id="frames" data-ui="lineup.result.frames">—</dd></div>
+          <div><dt>单位</dt><dd id="units" data-ui="lineup.result.units">—</dd></div>
+          <div><dt>存活</dt><dd id="alive" data-ui="lineup.result.alive">—</dd></div>
+          <div><dt>奖励</dt><dd id="reward" data-ui="lineup.result.reward">—</dd></div>
         </dl>
-        <button id="claim" type="button" class="gold">领取奖励</button>
-        <p class="msg" id="claimMsg"></p>
+        <button id="claim" type="button" class="gold" data-ui="lineup.result.claim">领取奖励</button>
+        <p class="msg" id="claimMsg" data-ui="lineup.result.claimMsg"></p>
       </div>
     </aside>
   </main>
 
-  <section class="stage" id="stageWrap" hidden>
+  <section class="stage" id="stageWrap" data-ui="lineup.replay" hidden>
     <div class="panel-head">
       <h2>战斗回放</h2>
       <span class="sub" id="stageSub">battle3d · SKRP2</span>
     </div>
-    <iframe id="stage" title="battle3d replay"></iframe>
+    <iframe id="stage" title="battle3d replay" data-ui="lineup.replay.stage"></iframe>
   </section>
 
   <script src="/lineup.js"></script>
