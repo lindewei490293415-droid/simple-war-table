@@ -74,4 +74,7 @@
   --size-panel-width: 430px;
   --size-log-width: 330px;
   --size-log-max-height: 200px;
+  --size-side-width: 320px;
+  --size-board-gap: 2px;
+  --size-replay-height: 300px;
 }
