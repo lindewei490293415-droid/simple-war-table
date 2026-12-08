@@ -32,7 +32,7 @@ body {
   gap: 20px;
   height: 64px;
   padding: 0 18px;
-  background: rgba(16, 22, 30, 0.96);
+  background: color-mix(in srgb, var(--color-surface-panel) 96%, transparent);
   border-bottom: 1px solid var(--line);
   backdrop-filter: blur(8px);
 }
@@ -87,12 +87,12 @@ body {
 
 .chip.ok {
   color: var(--ok);
-  border-color: rgba(83, 192, 138, 0.4);
+  border-color: color-mix(in srgb, var(--color-status-ok) 40%, transparent);
 }
 
 .chip.bad {
   color: var(--bad);
-  border-color: rgba(224, 108, 117, 0.45);
+  border-color: color-mix(in srgb, var(--color-status-bad) 45%, transparent);
 }
 
 .navlink {

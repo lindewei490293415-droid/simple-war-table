@@ -58,15 +58,15 @@ function log(text) {
 
 function updateHud() {
   el.err.textContent = "errors " + errors.length;
-  el.err.className = "chip" + (errors.length ? " bad" : "");
+  el.err.className = "ui-chip" + (errors.length ? " ui-chip--bad" : "");
   el.conn.textContent = state.connected ? "READY" : state.session ? "RECONNECT" : "LOGIN";
-  el.conn.className = "chip" + (state.connected ? " ok" : state.session ? "" : "");
+  el.conn.className = "ui-chip" + (state.connected ? " ui-chip--ok" : "");
   el.role.textContent = "role " + (state.roleId || "—");
   const a = state.army;
   el.army.textContent = a
     ? `军团 ${a.status} @${Math.round(a.pos?.x ?? -1)},${Math.round(a.pos?.y ?? -1)}`
     : "军团 —";
-  el.army.className = "chip" + (a?.status === "battle" ? " bad" : a?.status === "idle" ? " ok" : "");
+  el.army.className = "ui-chip" + (a?.status === "battle" ? " ui-chip--bad" : a?.status === "idle" ? " ui-chip--ok" : "");
   el.res.textContent = `金 ${state.profile?.gold ?? "—"} / 经验 ${state.profile?.exp ?? "—"}`;
   el.ws.textContent = `ws f${state.frames}/k${state.keyFrames}`;
 }
@@ -81,8 +81,9 @@ renderer.setSize(host.clientWidth, host.clientHeight);
 host.appendChild(renderer.domElement);
 
 const scene = new THREE.Scene();
-scene.background = new THREE.Color(0x0b1118);
-scene.fog = new THREE.Fog(0x0b1118, 4200, 9000);
+const tok = (n) => getComputedStyle(document.documentElement).getPropertyValue(n).trim();
+scene.background = new THREE.Color(tok('--color-surface-base'));
+scene.fog = new THREE.Fog(tok('--color-surface-base'), 4200, 9000);
 
 const camera = new THREE.PerspectiveCamera(55, host.clientWidth / host.clientHeight, 10, 12000);
 const orbit = { theta: Math.PI * 0.72, phi: 0.98, radius: 3000 };
@@ -108,7 +109,7 @@ const ground = new THREE.Mesh(
 );
 ground.rotation.x = -Math.PI / 2;
 scene.add(ground);
-const grid = new THREE.GridHelper(WORLD, 40, 0x2a4a6a, 0x1a2a3a);
+const grid = new THREE.GridHelper(WORLD, 40, tok('--color-border-strong'), 0x1a2a3a);
 grid.position.y = 1;
 scene.add(grid);
 
@@ -194,10 +195,10 @@ const geoCity = new THREE.CylinderGeometry(46, 54, 1, 8);
 const geoArmy = new THREE.ConeGeometry(16, 44, 6);
 const geoNpc = new THREE.SphereGeometry(11, 10, 8);
 const matCity = new THREE.MeshLambertMaterial({ color: 0x97a3b5 });
-const matArmy = new THREE.MeshLambertMaterial({ color: 0x5aa9e6 });
-const matGarrison = new THREE.MeshLambertMaterial({ color: 0xe06c75 });
-const matNpc = new THREE.MeshLambertMaterial({ color: 0xd6a45a });
-const matOther = new THREE.MeshLambertMaterial({ color: 0x7f93a8 });
+const matArmy = new THREE.MeshLambertMaterial({ color: tok('--color-faction-blue') });
+const matGarrison = new THREE.MeshLambertMaterial({ color: tok('--color-status-bad') });
+const matNpc = new THREE.MeshLambertMaterial({ color: tok('--color-status-accent') });
+const matOther = new THREE.MeshLambertMaterial({ color: tok('--color-text-muted') });
 
 function classify(d) {
   // BFF 的 worldEntity 用 omitempty：color/state 为 0 时字段缺失（proto3 零值）。
@@ -267,7 +268,7 @@ function makeFlag(bodyColor) {
   const g = new THREE.Group();
   const pole = new THREE.Mesh(
     new THREE.CylinderGeometry(3, 3, 96, 6),
-    new THREE.MeshLambertMaterial({ color: 0x2a4a6a }),
+    new THREE.MeshLambertMaterial({ color: tok('--color-border-strong') }),
   );
   pole.position.y = 48;
   const flag = new THREE.Mesh(
@@ -280,7 +281,7 @@ function makeFlag(bodyColor) {
   return g;
 }
 
-const armyFlag = makeFlag(0x5aa9e6);
+const armyFlag = makeFlag(tok('--color-faction-blue'));
 const ringGeo = new THREE.RingGeometry(58, 74, 32);
 const selectRing = new THREE.Mesh(
   ringGeo,

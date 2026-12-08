@@ -23,7 +23,7 @@ body {
   margin: 0;
   min-height: 100%;
   background:
-    radial-gradient(1200px 600px at 70% -10%, rgba(214, 164, 90, 0.08), transparent 60%),
+    radial-gradient(1200px 600px at 70% -10%, color-mix(in srgb, var(--color-status-accent) 8%, transparent), transparent 60%),
     var(--bg);
   color: var(--text);
   font-family: "Segoe UI", "Microsoft YaHei", system-ui, sans-serif;
@@ -38,7 +38,7 @@ body {
   gap: 22px;
   min-height: 64px;
   padding: 8px 22px;
-  background: rgba(16, 22, 30, 0.95);
+  background: color-mix(in srgb, var(--color-surface-panel) 95%, transparent);
   border-bottom: 1px solid var(--line);
   backdrop-filter: blur(8px);
 }
@@ -138,11 +138,11 @@ button:disabled {
 }
 
 .panel {
-  background: linear-gradient(180deg, rgba(18, 25, 35, 0.92), rgba(12, 18, 25, 0.92));
+  background: linear-gradient(180deg, color-mix(in srgb, var(--color-surface-raised) 12%, var(--color-surface-panel)), color-mix(in srgb, var(--color-surface-deep) 40%, var(--color-surface-panel)));
   border: 1px solid var(--line);
   border-radius: 12px;
   padding: 16px;
-  box-shadow: 0 20px 50px rgba(0, 0, 0, 0.35);
+  box-shadow: var(--elevation-sheet);
 }
 
 .panel-head {
@@ -203,9 +203,9 @@ button:disabled {
   position: relative;
   display: grid;
   place-items: center;
-  border: 1px solid rgba(34, 48, 65, 0.85);
+  border: 1px solid color-mix(in srgb, var(--color-border-subtle) 85%, transparent);
   border-radius: 4px;
-  background: rgba(255, 255, 255, 0.012);
+  background: var(--color-overlay-hairline);
   cursor: default;
   transition: background 120ms ease, border-color 120ms ease;
   user-select: none;
@@ -213,18 +213,18 @@ button:disabled {
 
 .cell.own {
   background: var(--own);
-  border-color: rgba(83, 192, 138, 0.22);
+  border-color: color-mix(in srgb, var(--color-status-ok) 22%, transparent);
   cursor: pointer;
 }
 
 .cell.own:hover {
   border-color: var(--own-line);
-  background: rgba(83, 192, 138, 0.16);
+  background: color-mix(in srgb, var(--color-status-ok) 16%, transparent);
 }
 
 .cell.enemy {
   background: var(--enemy);
-  border-color: rgba(224, 108, 117, 0.18);
+  border-color: color-mix(in srgb, var(--color-status-bad) 18%, transparent);
 }
 
 .cell.occ,
@@ -240,16 +240,16 @@ button:disabled {
   border-radius: 50%;
   font-size: 12px;
   font-weight: 700;
-  color: #0b1015;
+  color: var(--color-text-on-accent);
   background: var(--piece, var(--accent));
-  box-shadow: 0 0 0 2px rgba(0, 0, 0, 0.35), 0 0 18px rgba(214, 164, 90, 0.25);
+  box-shadow: 0 0 0 2px rgba(0, 0, 0, 0.35), 0 0 18px color-mix(in srgb, var(--color-status-accent) 25%, transparent);
 }
 
 .cell.enemy-occ .piece {
   border-radius: 3px;
   transform: rotate(45deg);
   background: var(--bad);
-  box-shadow: 0 0 12px rgba(224, 108, 117, 0.35);
+  box-shadow: 0 0 12px color-mix(in srgb, var(--color-status-bad) 35%, transparent);
 }
 
 .cell.enemy-occ .piece span {
@@ -286,7 +286,7 @@ button:disabled {
   padding: 10px;
   border: 1px solid var(--line);
   border-radius: 9px;
-  background: rgba(255, 255, 255, 0.015);
+  background: var(--color-overlay-hairline);
   cursor: pointer;
   text-align: left;
   width: 100%;
@@ -294,7 +294,7 @@ button:disabled {
 
 .hero.active {
   border-color: var(--accent);
-  background: rgba(214, 164, 90, 0.08);
+  background: color-mix(in srgb, var(--color-status-accent) 8%, transparent);
 }
 
 .hero .dot {
@@ -304,7 +304,7 @@ button:disabled {
   background: var(--piece, var(--accent));
   display: grid;
   place-items: center;
-  color: #0b1015;
+  color: var(--color-text-on-accent);
   font-size: 12px;
   font-weight: 700;
   flex: none;
@@ -335,9 +335,9 @@ button:disabled {
 
 .primary {
   width: 100%;
-  background: linear-gradient(180deg, var(--color-status-accent), #b8853f);
+  background: linear-gradient(180deg, var(--color-status-accent), var(--color-status-accent-dim));
   border-color: var(--color-status-accent);
-  color: #17120a;
+  color: var(--color-text-on-accent);
   font-weight: 800;
   letter-spacing: 6px;
   padding: 12px;
@@ -406,7 +406,7 @@ button:disabled {
   padding: 8px;
   border: 1px solid var(--line);
   border-radius: 8px;
-  background: rgba(255, 255, 255, 0.02);
+  background: var(--color-overlay-hairline);
 }
 
 .stats dt {
@@ -423,8 +423,8 @@ button:disabled {
 
 .gold {
   width: 100%;
-  background: rgba(214, 164, 90, 0.12);
-  border-color: rgba(214, 164, 90, 0.6);
+  background: color-mix(in srgb, var(--color-status-accent) 12%, transparent);
+  border-color: color-mix(in srgb, var(--color-status-accent) 60%, transparent);
   color: var(--accent);
   font-weight: 700;
 }
@@ -444,7 +444,7 @@ button:disabled {
   height: min(78vh, 780px);
   border: 1px solid var(--line);
   border-radius: 12px;
-  background: #05070a;
+  background: var(--color-surface-deep);
 }
 
 @media (max-width: 900px) {

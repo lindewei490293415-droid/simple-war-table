@@ -61,7 +61,7 @@
 }
 
 .loginPanel button:hover {
-  background: rgba(214, 164, 90, 0.12);
+  background: color-mix(in srgb, var(--color-status-accent) 12%, transparent);
 }
 
 .msg {
@@ -103,7 +103,7 @@
   padding: 4px 8px;
   border: 1px solid var(--line);
   border-radius: 4px;
-  background: rgba(9, 12, 16, 0.75);
+  background: color-mix(in srgb, var(--color-surface-base) 75%, transparent);
   color: var(--muted);
   font-size: 11px;
 }

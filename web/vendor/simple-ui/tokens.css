@@ -10,10 +10,12 @@
   --color-surface-raised: #16324f;
   --color-surface-hover: #1d4166;
   --color-surface-panel-scrim: rgba(13, 20, 28, 0.92);
+  --color-surface-deep: #05070a;
   --color-border-subtle: #223041;
   --color-border-strong: #2a4a6a;
   --color-text-primary: #cfe3f5;
   --color-text-muted: #7f93a8;
+  --color-text-on-accent: #17120a;
   --color-status-ok: #53c08a;
   --color-status-bad: #e06c75;
   --color-status-info: #6aa9ff;
@@ -21,7 +23,12 @@
   --color-status-ok-soft: rgba(83, 192, 138, 0.08);
   --color-status-ok-line: rgba(83, 192, 138, 0.35);
   --color-status-bad-soft: rgba(224, 108, 117, 0.08);
+  --color-status-accent-dim: #b8853f;
   --color-focus-ring: #6aa9ff;
+  --color-faction-blue: #5aa9e6;
+  --color-faction-purple: #b07de0;
+  --color-faction-teal: #6fd3c7;
+  --color-overlay-hairline: rgba(255, 255, 255, 0.02);
   --space-1: 4px;
   --space-2: 8px;
   --space-3: 12px;
@@ -58,6 +65,7 @@
   --z-debug: 50;
   --elevation-panel: 0 1px 0 rgba(0,0,0,0.25);
   --elevation-modal: 0 12px 32px rgba(0,0,0,0.45);
+  --elevation-sheet: 0 20px 50px rgba(0, 0, 0, 0.35);
   --motion-fast: 120ms;
   --motion-base: 180ms;
   --focus-ring-width: 2px;

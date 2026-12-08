@@ -13,7 +13,16 @@ const accountInput = document.getElementById('account');
 const tokenInput = document.getElementById('token');
 
 const WORLD_SIZE = 4000;
-const COLORS = ['#5aa9e6', '#e06c75', '#53c08a', '#d6a45a', '#b07de0', '#6fd3c7'];
+// 颜色只从 CSS 变量读（真源是 simple-ui 的 tokens.css），不在 JS 里写死
+const tok = (n) => getComputedStyle(document.documentElement).getPropertyValue(n).trim();
+const COLORS = [
+  tok('--color-faction-blue'),
+  tok('--color-status-bad'),
+  tok('--color-status-ok'),
+  tok('--color-status-accent'),
+  tok('--color-faction-purple'),
+  tok('--color-faction-teal'),
+];
 
 const state = {
   session: '',
@@ -87,9 +96,11 @@ function draw() {
   const w = canvas.width;
   const h = canvas.height;
   ctx.clearRect(0, 0, w, h);
-  ctx.fillStyle = '#0b1118';
+  ctx.fillStyle = tok('--color-surface-base');
   ctx.fillRect(0, 0, w, h);
-  ctx.strokeStyle = 'rgba(70, 95, 120, 0.25)';
+  // 网格线：底色令牌 + 25% 透明，避免在 canvas 里写死 rgba
+  ctx.strokeStyle = tok('--color-border-subtle');
+  ctx.globalAlpha = 0.25;
   ctx.lineWidth = 1;
   for (let i = 1; i < 8; i++) {
     const x = (w * i) / 8;
@@ -103,6 +114,7 @@ function draw() {
     ctx.lineTo(w, y);
     ctx.stroke();
   }
+  ctx.globalAlpha = 1; // 网格画完恢复，实体点用不透明色
   for (const d of entities.values()) {
     const x = (d.x / WORLD_SIZE) * w;
     const y = (d.y / WORLD_SIZE) * h;

@@ -5,6 +5,7 @@
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>WAR TABLE · 战争桌</title>
   <link rel="stylesheet" href="/vendor/simple-ui/tokens.css">
+  <link rel="stylesheet" href="/vendor/simple-ui/kit.css">
   <link rel="stylesheet" href="/table.css">
   <script type="importmap">{"imports":{"three":"https://cdn.jsdelivr.net/npm/three@0.160.0/build/three.module.js"}}</script>
 </head>
@@ -17,19 +18,19 @@
         <p>P1.3 · worldsim 战争桌</p>
       </div>
     </div>
-    <div class="chips" aria-live="polite">
-      <span id="stConn" class="chip">LOADING</span>
-      <span id="stRole" class="chip">role —</span>
-      <span id="stArmy" class="chip">军团 —</span>
-      <span id="stRes" class="chip">金 — / 经验 —</span>
-      <span id="stWs" class="chip">ws —</span>
-      <span id="stErr" class="chip">errors 0</span>
+    <div class="ui-toolbar" aria-live="polite">
+      <span id="stConn" class="ui-chip">LOADING</span>
+      <span id="stRole" class="ui-chip">role —</span>
+      <span id="stArmy" class="ui-chip">军团 —</span>
+      <span id="stRes" class="ui-chip">金 — / 经验 —</span>
+      <span id="stWs" class="ui-chip">ws —</span>
+      <span id="stErr" class="ui-chip">errors 0</span>
     </div>
     <div class="nav">
-      <a class="navlink" href="/lineup.html">布阵</a>
-      <a class="navlink" href="/index.html">战斗</a>
-      <a class="navlink" href="/world.html">世界流</a>
-      <button id="reload" type="button">重载</button>
+      <a class="ui-navlink" href="/lineup.html">布阵</a>
+      <a class="ui-navlink" href="/index.html">战斗</a>
+      <a class="ui-navlink" href="/world.html">世界流</a>
+      <button id="reload" class="ui-button ui-button--ghost" type="button">重载</button>
     </div>
   </header>
 
@@ -71,7 +72,7 @@
     </section>
   </main>
 
-  <aside id="log" class="log" aria-live="polite"></aside>
+  <aside id="log" class="ui-log log" role="log" aria-live="polite"></aside>
   <script type="module" src="/table.js"></script>
 </body>
 </html>
