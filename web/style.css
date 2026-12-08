@@ -1,12 +1,13 @@
 :root {
-  --bg: #090c10;
-  --panel: #10161e;
-  --line: #223041;
-  --text: #e8eef7;
-  --muted: #8fa1b7;
-  --accent: #d6a45a;
-  --ok: #53c08a;
-  --bad: #e06c75;
+  /* 见 table.css：色值统一由 simple-ui 令牌提供；本页与 lineup/world 共用同一套语义名 */
+  --bg: var(--color-surface-base);
+  --panel: var(--color-surface-panel);
+  --line: var(--color-border-subtle);
+  --text: var(--color-text-primary);
+  --muted: var(--color-text-muted);
+  --accent: var(--color-status-accent);
+  --ok: var(--color-status-ok);
+  --bad: var(--color-status-bad);
 }
 
 * {
@@ -126,7 +127,7 @@ body {
 .stage {
   position: fixed;
   inset: 64px 0 0 0;
-  background: #000;
+  background: var(--color-surface-base);
 }
 
 .stage iframe {

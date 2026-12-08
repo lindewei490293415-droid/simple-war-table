@@ -1,16 +1,17 @@
 :root {
-  --bg: #090c10;
-  --panel: #10161e;
-  --panel-2: #0c1219;
-  --line: #223041;
-  --text: #e8eef7;
-  --muted: #8fa1b7;
-  --accent: #d6a45a;
-  --ok: #53c08a;
-  --bad: #e06c75;
-  --own: rgba(83, 192, 138, 0.08);
-  --own-line: rgba(83, 192, 138, 0.35);
-  --enemy: rgba(224, 108, 117, 0.08);
+  /* 见 table.css：色值统一由 simple-ui 令牌提供 */
+  --bg: var(--color-surface-base);
+  --panel: var(--color-surface-panel);
+  --panel-2: var(--color-surface-chip);
+  --line: var(--color-border-subtle);
+  --text: var(--color-text-primary);
+  --muted: var(--color-text-muted);
+  --accent: var(--color-status-accent);
+  --ok: var(--color-status-ok);
+  --bad: var(--color-status-bad);
+  --own: var(--color-status-ok-soft);
+  --own-line: var(--color-status-ok-line);
+  --enemy: var(--color-status-bad-soft);
 }
 
 * {
@@ -334,8 +335,8 @@ button:disabled {
 
 .primary {
   width: 100%;
-  background: linear-gradient(180deg, #d6a45a, #b8853f);
-  border-color: #d6a45a;
+  background: linear-gradient(180deg, var(--color-status-accent), #b8853f);
+  border-color: var(--color-status-accent);
   color: #17120a;
   font-weight: 800;
   letter-spacing: 6px;

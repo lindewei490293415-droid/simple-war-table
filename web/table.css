@@ -1,13 +1,16 @@
 /* WAR TABLE · P1.3 战争桌（Three.js 沙盘） */
 :root {
-  --bg: #0b1118;
-  --panel: rgba(13, 20, 28, 0.92);
-  --line: rgba(90, 130, 170, 0.25);
-  --ok: #53c08a;
-  --bad: #e06c75;
-  --blue: #6aa9ff;
-  --text: #cfe3f5;
-  --dim: #7f93a8;
+  /* 颜色全部来自 simple-ui 的令牌生成物（web/vendor/simple-ui/tokens.css），本文件不再定义色值。
+     保留旧变量名是为了不改动 100+ 条既有规则；新代码请直接用 --color-*。
+     同步：cd simple-ui && npm run vendor:web */
+  --bg: var(--color-surface-base);
+  --panel: var(--color-surface-panel-scrim);
+  --line: var(--color-border-subtle);
+  --ok: var(--color-status-ok);
+  --bad: var(--color-status-bad);
+  --blue: var(--color-status-info);
+  --text: var(--color-text-primary);
+  --dim: var(--color-text-muted);
 }
 * { box-sizing: border-box; }
 html, body { margin: 0; height: 100%; background: var(--bg); color: var(--text); font: 14px/1.5 "Segoe UI", "Microsoft YaHei", sans-serif; }
@@ -18,18 +21,18 @@ html, body { margin: 0; height: 100%; background: var(--bg); color: var(--text);
   padding: 10px 16px; background: var(--panel); border-bottom: 1px solid var(--line);
 }
 .brand { display: flex; align-items: center; gap: 10px; }
-.mark { display: grid; place-items: center; width: 38px; height: 38px; border-radius: 8px; background: #16324f; color: var(--blue); font-weight: 700; }
+.mark { display: grid; place-items: center; width: 38px; height: 38px; border-radius: 8px; background: var(--color-surface-raised); color: var(--blue); font-weight: 700; }
 .brand h1 { margin: 0; font-size: 16px; letter-spacing: 1px; }
 .brand p { margin: 0; font-size: 11px; color: var(--dim); }
 .chips { display: flex; gap: 8px; flex-wrap: wrap; }
-.chip { padding: 3px 10px; border-radius: 999px; background: #101a24; border: 1px solid var(--line); font-size: 12px; color: var(--dim); }
+.chip { padding: 3px 10px; border-radius: 999px; background: var(--color-surface-chip); border: 1px solid var(--line); font-size: 12px; color: var(--dim); }
 .chip.ok { color: var(--ok); border-color: rgba(83, 192, 138, 0.5); }
 .chip.bad { color: var(--bad); border-color: rgba(224, 108, 117, 0.5); }
 .nav { margin-left: auto; display: flex; gap: 8px; align-items: center; }
 .navlink { color: var(--blue); text-decoration: none; font-size: 13px; padding: 4px 10px; border: 1px solid var(--line); border-radius: 6px; }
-button { padding: 7px 16px; border-radius: 6px; border: 1px solid #2a4a6a; background: #16324f; color: var(--text); cursor: pointer; font-size: 13px; }
+button { padding: 7px 16px; border-radius: 6px; border: 1px solid var(--color-border-strong); background: var(--color-surface-raised); color: var(--text); cursor: pointer; font-size: 13px; }
 button:disabled { opacity: 0.45; cursor: default; }
-button:not(:disabled):hover { background: #1d4166; }
+button:not(:disabled):hover { background: var(--color-surface-hover); }
 
 .stage { position: fixed; inset: 59px 0 0 0; }
 #canvasHost, #canvasHost canvas { position: absolute; inset: 0; width: 100%; height: 100%; display: block; }
@@ -43,7 +46,7 @@ button:not(:disabled):hover { background: #1d4166; }
 .formations { display: flex; gap: 8px; margin: 8px 0; }
 .formation { flex: 1; text-align: center; padding: 8px 6px; line-height: 1.3; }
 .formation small { color: var(--dim); }
-.formation.active { border-color: var(--blue); background: #1d4166; }
+.formation.active { border-color: var(--blue); background: var(--color-surface-hover); }
 .row { display: flex; align-items: center; gap: 10px; margin-top: 8px; }
 .msg { font-size: 12px; color: var(--dim); }
 .msg.bad { color: var(--bad); }
@@ -56,7 +59,7 @@ button:not(:disabled):hover { background: #1d4166; }
 .verdict.draw { color: var(--dim); }
 .stats { font-size: 12px; color: var(--dim); }
 .stageWrap { margin-top: 10px; }
-.stageWrap iframe { width: 100%; height: 300px; border: 1px solid var(--line); border-radius: 8px; background: #000; }
+.stageWrap iframe { width: 100%; height: 300px; border: 1px solid var(--line); border-radius: 8px; background: var(--color-surface-base); }
 
 .log {
   position: fixed; right: 16px; bottom: 16px; z-index: 20; width: 330px; max-height: 200px; overflow: hidden;
