@@ -11,68 +11,68 @@
 </head>
 <body>
   <header class="hud">
-    <div class="brand">
+    <div class="brand" data-ui="hud.brand">
       <span class="mark">WT</span>
       <div>
         <h1>WAR TABLE</h1>
         <p>P1.3 · worldsim 战争桌</p>
       </div>
     </div>
-    <div class="ui-toolbar" aria-live="polite">
-      <span id="stConn" class="ui-chip">LOADING</span>
-      <span id="stRole" class="ui-chip">role —</span>
-      <span id="stArmy" class="ui-chip">军团 —</span>
-      <span id="stRes" class="ui-chip">金 — / 经验 —</span>
-      <span id="stWs" class="ui-chip">ws —</span>
-      <span id="stErr" class="ui-chip">errors 0</span>
+    <div class="ui-toolbar" data-ui="hud.status" aria-live="polite">
+      <span id="stConn" class="ui-chip" data-ui="hud.status.conn">LOADING</span>
+      <span id="stRole" class="ui-chip" data-ui="hud.status.role">role —</span>
+      <span id="stArmy" class="ui-chip" data-ui="hud.status.army">军团 —</span>
+      <span id="stRes" class="ui-chip" data-ui="hud.status.res">金 — / 经验 —</span>
+      <span id="stWs" class="ui-chip" data-ui="hud.status.ws">ws —</span>
+      <span id="stErr" class="ui-chip" data-ui="hud.status.errors">errors 0</span>
     </div>
-    <div class="nav">
-      <a class="ui-navlink" href="/lineup.html">布阵</a>
-      <a class="ui-navlink" href="/index.html">战斗</a>
-      <a class="ui-navlink" href="/world.html">世界流</a>
-      <button id="reload" class="ui-button ui-button--ghost" type="button">重载</button>
+    <div class="nav" data-ui="hud.nav">
+      <a class="ui-navlink" href="/lineup.html" data-ui="nav.lineup">布阵</a>
+      <a class="ui-navlink" href="/index.html" data-ui="nav.battle">战斗</a>
+      <a class="ui-navlink" href="/world.html" data-ui="nav.world">世界流</a>
+      <button id="reload" class="ui-button ui-button--ghost" type="button" data-ui="app.reload">重载</button>
     </div>
   </header>
 
   <main class="stage">
-    <div id="canvasHost"></div>
+    <div id="canvasHost" data-ui="hud.canvas"></div>
 
     <section id="panel" class="panel">
-      <div id="hint" class="hint">登录后：点击蓝色军团 → 点击地面行军。</div>
+      <div id="hint" class="hint" data-ui="hud.hint">登录后：点击蓝色军团 → 点击地面行军。</div>
 
-      <div id="engage" class="engage" hidden>
-        <h2>据点战 <span id="stageTag" class="tag">stage 1</span></h2>
+      <div id="engage" class="engage" data-ui="hud.engage" hidden>
+        <h2>据点战 <span id="stageTag" class="tag" data-ui="hud.engage.stage">stage 1</span></h2>
         <p class="hint">军团已抵达据点，选择阵型开战（9×9 格，我方左 4 列）。</p>
-        <div class="formations" id="formations">
+        <div class="formations" id="formations" data-ui="hud.engage.formations">
           <button class="formation" data-lineup="1,0,2;2,4,2;3,8,2">守阵 · 实测可胜<br><small>col2 rows 0/4/8</small></button>
           <button class="formation" data-lineup="1,4,1;2,2,2;3,6,2">均衡 · P0.5<br><small>col1/2</small></button>
           <button class="formation" data-lineup="1,4,3;2,2,3;3,6,3">激进 · 前压<br><small>col3</small></button>
         </div>
         <div class="row">
-          <button id="btnEngage" type="button" disabled>开战</button>
-          <span id="engageMsg" class="msg"></span>
+          <button id="btnEngage" type="button" data-ui="battle.engage" disabled>开战</button>
+          <span id="engageMsg" class="msg" data-ui="hud.engage.msg"></span>
         </div>
-        <div id="result" class="result" hidden>
-          <div class="verdict" id="verdict">—</div>
-          <div class="stats">
+        <div id="result" class="result" data-ui="hud.result" hidden>
+          <div class="verdict" id="verdict" data-ui="hud.result.verdict">—</div>
+          <div class="stats" data-ui="hud.result.stats">
             battle <span id="rBattle">—</span> · frames <span id="rFrames">—</span> ·
             units <span id="rUnits">—</span> · alive <span id="rAlive">—</span> ·
             reward <span id="rReward">—</span>
           </div>
           <div class="row">
-            <button id="btnClaim" type="button">领取奖励</button>
-            <span id="claimMsg" class="msg"></span>
+            <button id="btnClaim" type="button" data-ui="battle.claim">领取奖励</button>
+            <span id="claimMsg" class="msg" data-ui="hud.result.msg"></span>
           </div>
-          <div class="stageWrap" id="stageWrap" hidden>
+          <div class="stageWrap" id="stageWrap" data-ui="hud.replay" hidden>
             <p class="hint">battle3d 回放（BFF 已热切换本场战报）：</p>
-            <iframe id="stage" title="battle3d replay" src=""></iframe>
+            <iframe id="stage" title="battle3d replay" data-ui="hud.replay.stage" src=""></iframe>
           </div>
         </div>
       </div>
     </section>
   </main>
 
-  <aside id="log" class="ui-log log" role="log" aria-live="polite"></aside>
+  <aside id="log" class="ui-log log" role="log" data-ui="hud.log" aria-live="polite"></aside>
   <script type="module" src="/table.js"></script>
 </body>
 </html>
