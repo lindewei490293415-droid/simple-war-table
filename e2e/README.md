@@ -45,6 +45,21 @@
 - 幂等：同一 `request_id` 重放开战返回原 battle（900028/900032 均验证 `replayed=true`）；
 - 回放取回：`CAMPAIGN_REPLAY` 6 KB 分块重组后 md5 与容器 `.skrp` 一致。
 
+## 布阵页自动化复跑（2026-12-09）
+
+```bash
+node e2e/lineup_check.mjs --base http://127.0.0.1:18080 \
+  --screenshot build/e2e/lineup.png --json-out build/e2e/lineup.json
+```
+
+零依赖 CDP 驱动，覆盖：profile → 开战 → 战报（6 单位 / 帧数）→ battle3d iframe → 领奖；
+同时断言 console 异常为零、资源无 4xx/5xx。`p1.ps1` 的浏览器分支会在 table 检查后自动跑这一项
+（`-SkipBrowser` 时两项都跳过）。实测 battle 900065 / 113 帧 / `alive=2` / 领奖 +100 金 +30 经验。
+
+> 2026-12-09 复跑备注：`Start-Bff` 的 `-root` / `-node` 参数补了引号（路径含空格时 BFF 起不来）。
+> 本机全量 `p1.ps1` 仍会先停在既有 table 检查（world 流 `connected` 未 true），与 lineup 无关；
+> lineup 检查可单独运行并通过。
+
 ## 已跑通（P0.6，2026-12-02）
 
 ```powershell

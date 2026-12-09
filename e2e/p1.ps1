@@ -177,12 +177,15 @@ function Start-Bff() {
     }
     $nodeExe = Get-NodeExe
     Step "start BFF (node=$nodeExe)"
-    $proc = Start-Process -FilePath $exe -ArgumentList @(
-        "-root", $Root,
+    # Start-Process 的 -ArgumentList 只是按空格拼接，路径含空格必须自己加引号，
+    # 否则 -node 会被拆成两个参数，BFF 起不来（2026-12-09 实测）。
+    $bffArgs = @(
+        "-root", ('"{0}"' -f $Root),
         "-gate", "127.0.0.1:20031",
         "-campaign", "127.0.0.1:21038",
-        "-node", $nodeExe
-    ) -WorkingDirectory $Root -WindowStyle Hidden -PassThru
+        "-node", ('"{0}"' -f $nodeExe)
+    )
+    $proc = Start-Process -FilePath $exe -ArgumentList $bffArgs -WorkingDirectory $Root -WindowStyle Hidden -PassThru
     $script:Started += $proc
     for ($i = 0; $i -lt $TimeoutSec * 2; $i++) {
         if (Test-Port "127.0.0.1" 18080) { break }
@@ -282,6 +285,37 @@ function Invoke-Browser([int]$X, [int]$Y) {
     Assert-True ([int]$s.counts.total -ge 15) "table entities < 15 ($($s.counts.total))"
     Assert-True ([int]$s.lit -gt 0) "table canvas empty (lit=$($s.lit))"
     Assert-True ([int]$s.battleId -gt 0) "table battleId missing"
+    return $s
+}
+
+function Invoke-LineupCheck() {
+    Step "headless lineup check"
+    $jsonPath = Join-Path $Root "build/e2e/lineup.json"
+    $shotPath = Join-Path $Root "build/e2e/lineup.png"
+    $logPath = Join-Path $Root "build/e2e/lineup.log"
+    Remove-Item -Force $logPath -ErrorAction SilentlyContinue
+    $prevEap = $ErrorActionPreference
+    $ErrorActionPreference = "Continue"
+    try {
+        & node (Join-Path $Root "e2e/lineup_check.mjs") --base $BaseUrl `
+            --json-out $jsonPath --log $logPath --screenshot $shotPath 2>&1 | Out-Null
+    } finally {
+        $ErrorActionPreference = $prevEap
+    }
+    $code = $LASTEXITCODE
+    if (Test-Path $logPath) {
+        Get-Content -Encoding UTF8 $logPath | ForEach-Object { Write-Host $_ }
+    }
+    if ($code -eq 2) {
+        Write-Host "==> [WT-P1] lineup browser skipped (no Edge/Chrome, set WT_BROWSER)" -ForegroundColor Yellow
+        return $null
+    }
+    if ($code -ne 0) { Fail "lineup browser check failed (exit $code)" }
+    $s = Get-Content -Raw -Encoding UTF8 $jsonPath | ConvertFrom-Json
+    Assert-True $s.ok "lineup summary ok=false"
+    Assert-Eq ([int]$s.units) 6 "lineup units"
+    Assert-True ([int]$s.frames -gt 0) "lineup frames empty"
+    Assert-True ([int]$s.battleId -gt 0) "lineup battleId missing"
     return $s
 }
 
@@ -414,6 +448,7 @@ function Run-Main() {
     Write-Host "    army sources=$(@($state.army.sources) -join ',') home=(2000,2000) garrison$Stage alive at $($garrison.pos.x),$($garrison.pos.y)"
 
     $browser = $null
+    $lineup = $null
     $battle = 0
     if ($SkipBrowser) {
         $battle = Invoke-ApiLoop
@@ -424,6 +459,7 @@ function Run-Main() {
             $battle = Invoke-ApiLoop
         } else {
             $battle = [int]$browser.battleId
+            $lineup = Invoke-LineupCheck
         }
     }
 
@@ -446,6 +482,7 @@ function Run-Main() {
         exp = [int]$profile.profile.exp
         api = $script:Api
         browser = $browser
+        lineup = $lineup
         at = (Get-Date).ToString("o")
     }
     $outDir = Join-Path $Root "build/e2e"
@@ -454,8 +491,10 @@ function Run-Main() {
 
     $shotText = "none"
     if ($null -ne $browser -and $browser.screenshot) { $shotText = $browser.screenshot }
-    Write-Host ("[WT-P1] PASS role={0} stage={1} battle={2} frames={3} units=6 gold={4} exp={5} mode={6} screenshot={7}" -f `
-        $Role, $Stage, $battle, $frames, $profile.profile.gold, $profile.profile.exp, $script:Mode, $shotText) -ForegroundColor Green
+    $lineupText = "skipped"
+    if ($null -ne $lineup) { $lineupText = "battle=$($lineup.battleId) frames=$($lineup.frames)" }
+    Write-Host ("[WT-P1] PASS role={0} stage={1} battle={2} frames={3} units=6 gold={4} exp={5} mode={6} screenshot={7} lineup={8}" -f `
+        $Role, $Stage, $battle, $frames, $profile.profile.gold, $profile.profile.exp, $script:Mode, $shotText, $lineupText) -ForegroundColor Green
 }
 
 try {
