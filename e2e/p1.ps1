@@ -448,7 +448,7 @@ function Run-Main() {
     Write-Host "    army sources=$(@($state.army.sources) -join ',') home=(2000,2000) garrison$Stage alive at $($garrison.pos.x),$($garrison.pos.y)"
 
     $browser = $null
-    $lineup = $null
+    $lineupResult = $null
     $battle = 0
     if ($SkipBrowser) {
         $battle = Invoke-ApiLoop
@@ -459,7 +459,7 @@ function Run-Main() {
             $battle = Invoke-ApiLoop
         } else {
             $battle = [int]$browser.battleId
-            $lineup = Invoke-LineupCheck
+            $lineupResult = Invoke-LineupCheck
         }
     }
 
@@ -482,7 +482,7 @@ function Run-Main() {
         exp = [int]$profile.profile.exp
         api = $script:Api
         browser = $browser
-        lineup = $lineup
+        lineup = $lineupResult
         at = (Get-Date).ToString("o")
     }
     $outDir = Join-Path $Root "build/e2e"
@@ -492,7 +492,7 @@ function Run-Main() {
     $shotText = "none"
     if ($null -ne $browser -and $browser.screenshot) { $shotText = $browser.screenshot }
     $lineupText = "skipped"
-    if ($null -ne $lineup) { $lineupText = "battle=$($lineup.battleId) frames=$($lineup.frames)" }
+    if ($null -ne $lineupResult) { $lineupText = "battle=$($lineupResult.battleId) frames=$($lineupResult.frames)" }
     Write-Host ("[WT-P1] PASS role={0} stage={1} battle={2} frames={3} units=6 gold={4} exp={5} mode={6} screenshot={7} lineup={8}" -f `
         $Role, $Stage, $battle, $frames, $profile.profile.gold, $profile.profile.exp, $script:Mode, $shotText, $lineupText) -ForegroundColor Green
 }

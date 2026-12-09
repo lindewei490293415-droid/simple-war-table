@@ -58,6 +58,7 @@ node e2e/lineup_check.mjs --base http://127.0.0.1:18080 \
 
 > 2026-12-09 复跑备注：`Start-Bff` 的 `-root` / `-node` 参数补了引号（路径含空格时 BFF 起不来）。
 > 本机全量 `p1.ps1` 仍会先停在既有 table 检查（world 流 `connected` 未 true），与 lineup 无关；
+> `-SkipBrowser` 的 API 回路另有既有「garrison 1 not defeated after win」断言问题（服务/平衡）。
 > lineup 检查可单独运行并通过。
 
 ## 已跑通（P0.6，2026-12-02）
