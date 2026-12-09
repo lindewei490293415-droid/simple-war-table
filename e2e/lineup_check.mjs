@@ -7,6 +7,7 @@
 // Usage:
 //   node e2e/lineup_check.mjs --base http://127.0.0.1:18080 \
 //        --screenshot build/e2e/lineup.png
+//   node e2e/lineup_check.mjs --measure      # 额外采 battle3d + HUD 同屏帧成本
 //
 // Exit: 0 = PASS, 1 = assertion failure, 2 = no browser (SKIP).
 import { spawn } from "node:child_process";
@@ -25,6 +26,7 @@ const screenshot = arg("screenshot", "");
 const jsonOut = arg("json-out", "");
 const logPath = arg("log", "");
 const timeoutMs = Number(arg("timeout", 120000));
+const MEASURE = argv.includes("--measure");
 
 const BROWSERS = [
     process.env.WT_BROWSER,
@@ -59,7 +61,6 @@ const fail = (m) => {
 
 const child = spawn(browser, [
     "--headless=new", "--no-sandbox",
-    "--enable-unsafe-swiftshader", "--use-angle=swiftshader",
     `--remote-debugging-port=${port}`,
     "--window-size=1360,860",
     `--user-data-dir=${userDir}`,
@@ -216,6 +217,80 @@ async function main() {
     if (realBad.length) fail("资源加载失败: " + realBad.join("; "));
     else ok("资源加载无 4xx/5xx（favicon 除外）");
 
+    // 同屏整帧：battle3d 播放期间，用父页面 rAF 采帧；播放结束即停
+    let frame = null;
+    if (MEASURE) {
+        await waitFor(
+            "(() => { const w = document.getElementById('stage').contentWindow; return !!(w && w.__b3dReady); })()",
+            "battle3d 就绪",
+            30000,
+        );
+        const hasPlay = await evaluate("!!document.getElementById('stage').contentWindow.document.getElementById('play')");
+        if (!hasPlay) fail("battle3d 缺 #play，无法重播");
+        else {
+            await evaluate("document.getElementById('stage').contentWindow.__b3d.setFrame(0)");
+            await evaluate("document.getElementById('stage').contentWindow.document.getElementById('play').click()");
+            ok("battle3d 从 frame 0 播放");
+        }
+        await waitFor(
+            "(() => { const w = document.getElementById('stage').contentWindow; return !!(w && w.__b3d && w.__b3d.runtime.playing); })()",
+            "battle3d 播放中",
+            15000,
+        );
+        ok("battle3d 播放中，开始同屏采样");
+        const deltas = await evaluate(`new Promise((resolve) => {
+            const w = document.getElementById("stage").contentWindow;
+            const d = [];
+            let last = performance.now();
+            function tick(now) {
+                d.push(now - last);
+                last = now;
+                if (!w.__b3d || !w.__b3d.runtime.playing || d.length >= 360) resolve(d);
+                else requestAnimationFrame(tick);
+            }
+            requestAnimationFrame(tick);
+        })`);
+        if (!Array.isArray(deltas) || deltas.length < 20) {
+            fail(`同屏采样帧不足：${Array.isArray(deltas) ? deltas.length : 0}`);
+        } else {
+            const samples = deltas.slice(10).sort((a, b) => a - b);
+            const pct = (p) => samples[Math.min(samples.length - 1, Math.max(0, Math.ceil(samples.length * p) - 1))];
+            const median = Number(pct(0.5).toFixed(2));
+            const p95 = Number(pct(0.95).toFixed(2));
+            const fps = Number((1000 / median).toFixed(1));
+            const dropped = samples.filter((d) => d > 20).length;
+            const state = JSON.parse(String(await evaluate("JSON.stringify(document.getElementById('stage').contentWindow.__b3d.state)")));
+            const check = JSON.parse(String(await evaluate("JSON.stringify(document.getElementById('stage').contentWindow.__b3d.checkRendered())")));
+            const errs = JSON.parse(String(await evaluate("JSON.stringify(document.getElementById('stage').contentWindow.__b3dErrors || [])")));
+            const renderer = await evaluate(`(() => {
+                const w = document.getElementById("stage").contentWindow;
+                const c = w.document.querySelector("canvas");
+                const gl = c && (c.getContext("webgl2") || c.getContext("webgl"));
+                const e = gl && gl.getExtension("WEBGL_debug_renderer_info");
+                return e ? String(gl.getParameter(e.UNMASKED_RENDERER_WEBGL)) : "unknown";
+            })()`);
+            frame = {
+                fps,
+                medianMs: median,
+                p95Ms: p95,
+                dropped,
+                samples: samples.length,
+                renderer,
+                hardware: !/swiftshader|software|llvmpipe/i.test(renderer),
+                idx: state.idx,
+                totalFrames: state.frames,
+                draws: check.draws,
+                lit: check.lit,
+            };
+            ok(`同屏 ${fps}fps · p95 ${p95}ms · dropped ${dropped} · idx ${state.idx}/${state.frames} · ${renderer}`);
+            if (!frame.hardware) fail(`软件渲染：${renderer}`);
+            if (fps < 58) fail(`同屏 fps ${fps} < 58`);
+            if (p95 > 20) fail(`同屏 frame p95 ${p95} > 20ms`);
+            if (errs.length) fail(`battle3d 错误：${errs.join("; ")}`);
+            if (!(check.draws > 0)) fail(`battle3d checkRendered().draws=${check.draws}`);
+        }
+    }
+
     if (!problems.length && screenshot) {
         const shot = await send("Page.captureScreenshot", { format: "png" });
         mkdirSync(dirname(resolve(screenshot)), { recursive: true });
@@ -232,6 +307,7 @@ async function main() {
             alive,
             reward,
             claim: claimMsg,
+            frame,
             screenshot: screenshot || "",
             ok: problems.length === 0,
         };

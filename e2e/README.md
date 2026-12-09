@@ -61,6 +61,28 @@ node e2e/lineup_check.mjs --base http://127.0.0.1:18080 \
 > `-SkipBrowser` 的 API 回路另有既有「garrison 1 not defeated after win」断言问题（服务/平衡）。
 > lineup 检查可单独运行并通过。
 
+### 同屏整帧测量（`--measure`，2026-12-09）
+
+```bash
+node e2e/lineup_check.mjs --base http://127.0.0.1:18080 --measure \
+  --screenshot build/e2e/same-frame.png --json-out build/e2e/same-frame.json \
+  --log build/e2e/same-frame.log
+```
+
+在原有链路断言之外，把 battle3d 从 `setFrame(0)` 重播（`#reset` 只置 `playing=true`
+不 kick `requestAnimationFrame`，所以用 `setFrame` + 点 `#play`），再用**父页面 rAF**
+采帧到播放结束或 360 帧，得到 battle3d canvas + DOM HUD 同屏的整帧成本：
+
+- 断言：硬件 GPU（renderer 不含 `swiftshader/software/llvmpipe`）、fps ≥ 58、
+  frame p95 ≤ 20 ms、`__b3dErrors` 为空、`checkRendered().draws > 0`；
+- 摘要写入 `--json-out` 的 `frame` 字段（fps / medianMs / p95Ms / dropped / renderer /
+  idx / draws / lit），并打印 `同屏 59.9fps · p95 16.8ms ...`；
+- 同时移除了启动参数里的 `--enable-unsafe-swiftshader` / `--use-angle=swiftshader`
+  （此前这两项让 Edge 走软件渲染，整帧数字没有参考价值）。
+- 实测（GTX 1050 Ti / D3D11，battle 900070 / 133 帧 / 6 单位 / `alive=2`）：
+  **59.9 fps · p95 16.8 ms · dropped 0 · idx 60/133 · draws 16 · lit 9216**，
+  `[WT-LINEUP] PASS`，领奖 +100 金 +30 经验。
+
 ## 已跑通（P0.6，2026-12-02）
 
 ```powershell
