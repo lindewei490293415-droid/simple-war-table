@@ -5,6 +5,7 @@
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>WAR TABLE · 布阵</title>
   <link rel="stylesheet" href="/vendor/simple-ui/tokens.css">
+  <link rel="stylesheet" href="/vendor/simple-ui/kit.css">
   <link rel="stylesheet" href="/lineup.css">
 </head>
 <body>
@@ -23,16 +24,16 @@
       <span class="kv">战绩 <b id="record" data-ui="lineup.profile.record">—</b></span>
     </div>
     <nav class="nav" data-ui="lineup.nav">
-      <a href="/" data-ui="lineup.nav.replay">battle3d 回放</a>
-      <a href="/world.html" data-ui="lineup.nav.world">世界流</a>
-      <button id="reloadProfile" type="button" data-ui="lineup.nav.reload">刷新档案</button>
+      <a class="ui-navlink" href="/" data-ui="lineup.nav.replay">battle3d 回放</a>
+      <a class="ui-navlink" href="/world.html" data-ui="lineup.nav.world">世界流</a>
+      <button id="reloadProfile" class="ui-button ui-button--ghost" type="button" data-ui="lineup.nav.reload">刷新档案</button>
     </nav>
   </header>
 
   <main class="layout">
-    <section class="panel board-panel">
+    <section class="ui-panel board-panel">
       <div class="panel-head">
-        <h2>布阵</h2>
+        <h2 class="ui-panel__title">布阵</h2>
         <span class="sub">9×9 · 我方左四列</span>
       </div>
       <div class="board-wrap">
@@ -41,18 +42,18 @@
       </div>
       <div class="board-foot" data-ui="lineup.hint">
         <span id="hint" data-ui="lineup.hint.text">选左侧英雄，然后点亮我方区域（左 4 列）。</span>
-        <button id="random" type="button" class="ghost" data-ui="lineup.hint.random">随机布阵</button>
+        <button id="random" type="button" class="ui-button ui-button--ghost" data-ui="lineup.hint.random">随机布阵</button>
       </div>
     </section>
 
-    <aside class="panel side">
+    <aside class="ui-panel side">
       <div class="panel-head">
-        <h2>出征</h2>
+        <h2 class="ui-panel__title">出征</h2>
         <span class="sub">3 个单位</span>
       </div>
       <div class="roster" id="roster" data-ui="lineup.roster"></div>
       <div class="engage" data-ui="lineup.engage" aria-live="polite">
-        <button id="start" type="button" class="primary" data-ui="lineup.engage.start">开 战</button>
+        <button id="start" type="button" class="ui-button ui-button--primary" data-ui="lineup.engage.start">开 战</button>
         <p class="msg" id="msg" data-ui="lineup.engage.msg"></p>
       </div>
 
@@ -61,13 +62,13 @@
           <span class="verdict" id="verdict" data-ui="lineup.result.verdict">—</span>
           <span class="battle" id="battle" data-ui="lineup.result.battle">battle —</span>
         </div>
-        <dl class="stats">
-          <div><dt>帧数</dt><dd id="frames" data-ui="lineup.result.frames">—</dd></div>
-          <div><dt>单位</dt><dd id="units" data-ui="lineup.result.units">—</dd></div>
-          <div><dt>存活</dt><dd id="alive" data-ui="lineup.result.alive">—</dd></div>
-          <div><dt>奖励</dt><dd id="reward" data-ui="lineup.result.reward">—</dd></div>
-        </dl>
-        <button id="claim" type="button" class="gold" data-ui="lineup.result.claim">领取奖励</button>
+        <div class="stats">
+          <div class="ui-row"><span class="ui-row__label">帧数</span><span class="ui-row__value" id="frames" data-ui="lineup.result.frames">—</span></div>
+          <div class="ui-row"><span class="ui-row__label">单位</span><span class="ui-row__value" id="units" data-ui="lineup.result.units">—</span></div>
+          <div class="ui-row"><span class="ui-row__label">存活</span><span class="ui-row__value" id="alive" data-ui="lineup.result.alive">—</span></div>
+          <div class="ui-row"><span class="ui-row__label">奖励</span><span class="ui-row__value" id="reward" data-ui="lineup.result.reward">—</span></div>
+        </div>
+        <button id="claim" type="button" class="ui-button ui-button--primary" data-ui="lineup.result.claim">领取奖励</button>
         <p class="msg" id="claimMsg" data-ui="lineup.result.claimMsg"></p>
       </div>
     </aside>

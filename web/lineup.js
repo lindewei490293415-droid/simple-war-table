@@ -5,9 +5,9 @@ const PLAYER_MAX_COL = 3;
 const ROLE = 26045;
 
 const HEROES = [
-  { id: 1, name: "铁卫", glyph: "铁", color: "#6aa9ff" },
-  { id: 2, name: "弓手", glyph: "弓", color: "#53c08a" },
-  { id: 3, name: "术士", glyph: "术", color: "#d6a45a" },
+  { id: 1, name: "铁卫", glyph: "铁", tone: "info" },
+  { id: 2, name: "弓手", glyph: "弓", tone: "ok" },
+  { id: 3, name: "术士", glyph: "术", tone: "accent" },
 ];
 
 // Fixed P0 opponent (mirrors campaign_srv BuildEnemyLineup).
@@ -68,13 +68,13 @@ function render() {
       if (heroId > 0) {
         const hero = heroOf(heroId);
         cell.classList.add("occ");
-        cell.appendChild(piece(hero.glyph, hero.color));
+        cell.appendChild(piece(hero.glyph, hero.tone));
         cell.title = `${hero.name} · R${row + 1}C${col + 1}`;
       } else {
         const enemy = ENEMY.find((e) => e.row === row && e.col === col);
         if (enemy) {
           cell.classList.add("enemy-occ");
-          cell.appendChild(piece("敌", "#e06c75"));
+          cell.appendChild(piece("敌", "bad"));
           cell.title = `敌方单位 R${row + 1}C${col + 1}`;
         }
       }
@@ -89,10 +89,9 @@ function render() {
     : "选左侧英雄，然后点亮我方区域（左 4 列）。";
 }
 
-function piece(text, color) {
+function piece(text, tone) {
   const span = document.createElement("span");
-  span.className = "piece";
-  span.style.setProperty("--piece", color);
+  span.className = `piece piece--${tone}`;
   const inner = document.createElement("span");
   inner.textContent = text;
   span.appendChild(inner);
@@ -107,8 +106,7 @@ function renderRoster() {
     button.className = "hero" + (selected === hero.id ? " active" : "");
     button.dataset.hero = String(hero.id);
     const dot = document.createElement("span");
-    dot.className = "dot";
-    dot.style.setProperty("--piece", hero.color);
+    dot.className = `dot dot--${hero.tone}`;
     dot.textContent = hero.glyph;
     const meta = document.createElement("span");
     meta.className = "meta";
