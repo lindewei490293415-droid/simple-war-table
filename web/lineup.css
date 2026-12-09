@@ -188,6 +188,10 @@ button:disabled {
   position: relative;
   display: grid;
   place-items: center;
+  padding: 0;
+  font: inherit;
+  color: inherit;
+  appearance: none;
   border: 1px solid color-mix(in srgb, var(--color-border-subtle) 85%, transparent);
   border-radius: 4px;
   background: var(--color-overlay-hairline);

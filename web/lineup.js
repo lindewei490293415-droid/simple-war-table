@@ -55,9 +55,10 @@ function render() {
   boardEl.textContent = "";
   for (let row = 0; row < ROWS; row++) {
     for (let col = 0; col < COLS; col++) {
-      const cell = document.createElement("div");
+      const cell = document.createElement("button");
+      cell.type = "button";
       cell.className = "cell";
-      cell.setAttribute("role", "gridcell");
+      cell.setAttribute("aria-label", `第 ${row + 1} 行 第 ${col + 1} 列${col <= PLAYER_MAX_COL ? "（我方）" : "（敌方）"}`);
       cell.dataset.row = String(row);
       cell.dataset.col = String(col);
       cell.dataset.cell = `${row},${col}`;
