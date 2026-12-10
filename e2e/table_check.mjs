@@ -227,23 +227,23 @@ async function main() {
     );
     ok(`军团到达 (${stageX},${stageY})`);
 
-    // 布阵面板 + 开战
-    await waitFor("!document.getElementById('engage').hidden", "布阵面板出现");
+    // 布阵面板 + 开战（锚点用契约的 data-ui，不再依赖产品页手写的 id）
+    await waitFor("!document.querySelector('[data-ui=\"hud.engage\"]').hidden", "布阵面板出现");
     ok("布阵面板出现（到达据点）");
     await evaluate(
         `window.__wt.engage().catch(() => {})`,
     );
     await waitFor(
-        "!document.getElementById('result').hidden && document.getElementById('rBattle').textContent !== '—'",
+        "!document.querySelector('[data-ui=\"hud.result\"]').hidden && document.querySelector('[data-ui=\"hud.result.battle\"]').textContent !== '—'",
         "开战返回战报",
         120000,
     );
-    const verdict = await evaluate("document.getElementById('verdict').textContent");
-    const battleId = await evaluate("document.getElementById('rBattle').textContent");
-    const frames = await evaluate("document.getElementById('rFrames').textContent");
-    const units = await evaluate("document.getElementById('rUnits').textContent");
-    const alive = await evaluate("document.getElementById('rAlive').textContent");
-    const iframeSrc = await evaluate("document.getElementById('stage').getAttribute('src') || ''");
+    const verdict = await evaluate("document.querySelector('[data-ui=\"hud.result.verdict\"]').textContent");
+    const battleId = await evaluate("document.querySelector('[data-ui=\"hud.result.battle\"]').textContent");
+    const frames = await evaluate("document.querySelector('[data-ui=\"hud.result.frames\"]').textContent");
+    const units = await evaluate("document.querySelector('[data-ui=\"hud.result.units\"]').textContent");
+    const alive = await evaluate("document.querySelector('[data-ui=\"hud.result.alive\"]').textContent");
+    const iframeSrc = await evaluate("document.querySelector('[data-ui=\"hud.replay.stage\"]').getAttribute('src') || ''");
     ok(`开战 battle=${battleId} verdict=${verdict} frames=${frames} iframe=${iframeSrc ? "已嵌入" : "无"}`);
     if (!iframeSrc.includes("/art/experiments/battle3d/index.html")) {
         const replayError = await evaluate("window.__wt.state.replayError || ''");
@@ -258,7 +258,7 @@ async function main() {
         if (await evaluate("window.__wt.state.claimed === true")) { claimed = true; break; }
         await sleep(500);
     }
-    const claimMsg = await evaluate("document.getElementById('claimMsg').textContent");
+    const claimMsg = await evaluate("document.querySelector('[data-ui=\"hud.result.msg\"]').textContent");
     if (!claimed) {
         const lastError = await evaluate("window.__wt.state.lastError || ''");
         fail(`领奖未完成 claimMsg="${claimMsg}" lastError="${lastError}"`);

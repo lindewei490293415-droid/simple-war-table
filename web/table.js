@@ -1,18 +1,39 @@
 // WAR TABLE · P1.3 战争桌：Three.js 沙盘 + worldsim 世界流 + 军团行军/布阵开战。
 //
+// 职责边界（B 方案）：
+//   - 数据源：登录 / 军团轮询 / world 流 / 行军 / 开战 / 领奖（BFF 与 WS）；
+//   - L0 世界层：Three.js 场景、相机、实体 mesh、旗帜与选中环；
+//   - 适配器：把领域状态投影成屏幕的 (state, view-model)，把屏幕 intent 翻译成 BFF 调用。
+//   HUD 的骨架、样式、渲染器都来自 vendor/simple-ui（simple-ui 的 war-table.hud 屏幕），
+//   本文件不手写任何 HUD DOM。
+//
 // 分类约定（worldsim 事实，见 deploy/world/p1.initial.json 与 battle_orch 投影）：
 //   玩家军团 c===0 && lv===1；守军 c===1 && lv===1；城市 c===0 && lv>=2；NPC c>=4。
 // delta 契约：op 0=update（按 mask 位合并）/1=enter（全量）/2=leave；keyframe 全量重建。
 import * as THREE from "three";
+import { bind } from "/vendor/simple-ui/screens/war-table.hud/war-table.hud.js";
+
+const SCREEN_BASE = "/vendor/simple-ui/screens/war-table.hud";
+const ROUTES = { lineup: "/lineup.html", battle: "/index.html", world: "/world.html" };
+
+// 阵型是数据而不是 HTML：屏幕按 view-model 渲染按钮，宿主只提供清单。
+const FORMATIONS = [
+  { name: "守阵 · 实测可胜", sub: "col2 rows 0/4/8", lineup: "1,0,2;2,4,2;3,8,2" },
+  { name: "均衡 · P0.5", sub: "col1/2", lineup: "1,4,1;2,2,2;3,6,2" },
+  { name: "激进 · 前压", sub: "col3", lineup: "1,4,3;2,2,3;3,6,3" },
+];
 
 // ---------- 通用状态 / 错误收集（e2e 用 __wt） ----------
 const errors = [];
+const logLines = [];
+let api = null; // 屏幕渲染器，mount 之后才有
+
 window.addEventListener("error", (e) => pushError("window: " + (e.message || e.type)));
 window.addEventListener("unhandledrejection", (e) => pushError("promise: " + (e.reason)));
 function pushError(text) {
   errors.push(String(text).slice(0, 300));
   if (errors.length > 50) errors.shift();
-  updateHud();
+  log(text);
 }
 
 const ROLE_DEFAULT = 26045;
@@ -28,53 +49,149 @@ const state = {
   selected: false,
   marching: false,
   marchDone: false,
+  engaging: false,     // 开战请求在途
   engagedBattle: 0,
+  report: null,        // 战报（投影给屏幕的 battleReport）
   claimed: false,
+  resultMsg: "",
+  replayUrl: "",
   replayError: "",
   lastError: "",
 };
 let lineup = "1,0,2;2,4,2;3,8,2";
 
-// ---------- DOM ----------
-const $ = (id) => document.getElementById(id);
-const el = {
-  conn: $("stConn"), role: $("stRole"), army: $("stArmy"), res: $("stRes"),
-  ws: $("stWs"), err: $("stErr"), log: $("log"), hint: $("hint"),
-  engage: $("engage"), stageTag: $("stageTag"), engageMsg: $("engageMsg"),
-  btnEngage: $("btnEngage"), result: $("result"), verdict: $("verdict"),
-  rBattle: $("rBattle"), rFrames: $("rFrames"), rUnits: $("rUnits"),
-  rAlive: $("rAlive"), rReward: $("rReward"),
-  btnClaim: $("btnClaim"), claimMsg: $("claimMsg"), stageWrap: $("stageWrap"),
-  stage: $("stage"),
-};
-
 function log(text) {
-  const line = new Date().toLocaleTimeString() + "  " + text;
-  el.log.textContent = (el.log.textContent ? el.log.textContent + "\n" : "") + line;
-  const lines = el.log.textContent.split("\n");
-  while (lines.length > 14) lines.shift();
-  el.log.textContent = lines.join("\n");
+  logLines.push(new Date().toLocaleTimeString() + "  " + text);
+  while (logLines.length > 14) logLines.shift();
+  render();
 }
 
-function updateHud() {
-  el.err.textContent = "errors " + errors.length;
-  el.err.className = "ui-chip" + (errors.length ? " ui-chip--bad" : "");
-  el.conn.textContent = state.connected ? "READY" : state.session ? "RECONNECT" : "LOGIN";
-  el.conn.className = "ui-chip" + (state.connected ? " ui-chip--ok" : "");
-  el.role.textContent = "role " + (state.roleId || "—");
+// ---------- 屏幕挂载：vendor 骨架 + 渲染器 ----------
+const skeleton = await (await fetch(`${SCREEN_BASE}/war-table.hud.html`)).text();
+// 用 DOMParser + importNode 注入自有可信骨架，不走 innerHTML
+const parsed = new DOMParser().parseFromString(skeleton, "text/html");
+const root = document.importNode(parsed.body.firstElementChild, true);
+document.getElementById("screen").replaceChildren(root);
+api = bind(root, { onIntent, routes: ROUTES });
+
+// ---------- 适配器：领域状态 → 屏幕 (state, view-model) ----------
+function nearestGarrison() {
   const a = state.army;
-  el.army.textContent = a
-    ? `军团 ${a.status} @${Math.round(a.pos?.x ?? -1)},${Math.round(a.pos?.y ?? -1)}`
-    : "军团 —";
-  el.army.className = "ui-chip" + (a?.status === "battle" ? " ui-chip--bad" : a?.status === "idle" ? " ui-chip--ok" : "");
-  el.res.textContent = `金 ${state.profile?.gold ?? "—"} / 经验 ${state.profile?.exp ?? "—"}`;
-  el.ws.textContent = `ws f${state.frames}/k${state.keyFrames}`;
+  if (!a || !a.pos) return null;
+  let best = null;
+  for (const key of Object.keys(state.garrisons || {})) {
+    const g = state.garrisons[key];
+    if (!g || !g.pos) continue;
+    const dx = a.pos.x - g.pos.x;
+    const dy = a.pos.y - g.pos.y;
+    const dist = Math.sqrt(dx * dx + dy * dy);
+    if (!best || dist < best.dist) best = { key: key, g: g, dist: dist };
+  }
+  return best;
+}
+
+// 军团是否停在"还没打下来的据点"旁：决定能否（再）开战
+function engageReady() {
+  const near = nearestGarrison();
+  return !!near && near.dist <= 100 && !near.g.defeated && state.army?.status === "idle";
+}
+
+function deriveState() {
+  if (!state.session) return state.lastError ? "error" : "loading";
+  if (!state.connected) return "stale";
+  if (state.report) return "settled";
+  if (state.engaging || state.army?.status === "battle") return "pending";
+  if (engageReady()) return "staging";
+  return "ready";
+}
+
+function hintText(screenState) {
+  switch (screenState) {
+    case "loading":
+      return "正在登录，建立 world 流…";
+    case "error":
+      return `登录失败：${state.lastError}`;
+    case "stale":
+      return "流已断连，画面数据已过期；恢复前禁止下令。";
+    case "pending":
+      return "开战中，等待战报…";
+    case "settled":
+      return "战报已出。领取奖励后可继续行军。";
+    case "staging":
+      return "军团已抵达据点，选择阵型开战（9×9 格，我方左 4 列）。";
+    default:
+      return state.selected
+        ? "军团已选中：点击地面下令行军（轮询确认到达后出现据点战面板）。"
+        : "登录后：点击蓝色军团 → 点击地面行军。";
+  }
+}
+
+function viewModel(screenState) {
+  const a = state.army;
+  const near = nearestGarrison();
+  return {
+    hint: hintText(screenState),
+    session: {
+      connected: state.connected,
+      roleId: state.roleId || null,
+      frames: state.frames || null,
+      keyFrames: state.keyFrames || null,
+    },
+    profile: { gold: state.profile?.gold ?? null, exp: state.profile?.exp ?? null },
+    armies: a ? [{ name: "军团", status: a.status, pos: a.pos }] : [],
+    errors: errors.length,
+    stage: { key: near ? `stage ${near.key}` : "stage —", canEngage: engageReady() },
+    formations: FORMATIONS,
+    selectedFormation: lineup,
+    battleReport: state.report,
+    claimed: state.claimed,
+    replayUrl: state.replayUrl,
+    replayError: state.replayError,
+    resultMsg: state.resultMsg,
+    log: logLines,
+  };
+}
+
+// 只在 view-model 真的变了才重绘：world 流每帧都会调 render()，
+// 全量重绘会打断 hover/焦点，也会白烧 CPU。
+let lastSig = "";
+function render() {
+  if (!api) return;
+  const screenState = deriveState();
+  const vm = viewModel(screenState);
+  const sig = screenState + "|" + JSON.stringify(vm);
+  if (sig === lastSig) return;
+  lastSig = sig;
+  api.render(screenState, vm);
+}
+
+// ---------- 屏幕 intent → BFF ----------
+function onIntent(name, payload) {
+  switch (name) {
+    case "battle.selectFormation":
+      lineup = payload.lineup;
+      render();
+      break;
+    case "battle.engage":
+      engage();
+      break;
+    case "battle.claim":
+      claim();
+      break;
+    case "app.reload":
+      location.reload();
+      break;
+    case "nav.goto":
+      break; // 真实地址由 routes 注入，保留原生跳转语义
+    default:
+      log(`未处理的 intent：${name}`);
+  }
 }
 
 // ---------- Three.js 场景 ----------
 const WORLD = 4000;
 const HALF = WORLD / 2;
-const host = $("canvasHost");
+const host = root.querySelector('[data-ui="hud.canvas"]');
 const renderer = new THREE.WebGLRenderer({ antialias: true });
 renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2));
 renderer.setSize(host.clientWidth, host.clientHeight);
@@ -161,10 +278,6 @@ function screenRay(e) {
     -((e.clientY - rect.top) / rect.height) * 2 + 1,
   );
   raycaster.setFromCamera(ndc, camera);
-}
-
-function worldToScene(p) {
-  return new THREE.Vector3(p.x - HALF, 0, p.y - HALF);
 }
 
 function handleClick(e) {
@@ -357,13 +470,11 @@ function refreshMarkers() {
 
 function selectArmy(on) {
   state.selected = on;
-  el.hint.innerHTML = on
-    ? "军团已选中：<b>点击地面</b>下令行军（轮询确认到达后出现据点战面板）。"
-    : "登录后：点击蓝色军团 → 点击地面行军。";
+  render();
 }
 
 // ---------- 登录 / 军团 / 轮询 ----------
-async function api(method, path, body) {
+async function api_(method, path, body) {
   const res = await fetch(path, {
     method,
     headers: body ? { "content-type": "application/json" } : undefined,
@@ -377,7 +488,7 @@ async function api(method, path, body) {
 
 async function login() {
   try {
-    const data = await api("POST", "/api/login", { account: "gui1", token: "tok-1" });
+    const data = await api_("POST", "/api/login", { account: "gui1", token: "tok-1" });
     state.session = data.session;
     state.roleId = data.roleId;
     log(`login ok role=${data.roleId}`);
@@ -394,19 +505,18 @@ async function login() {
 
 async function loadArmy(ensure) {
   const q = `role=${ROLE_DEFAULT}` + (ensure ? "&ensure=1" : "&state=1");
-  const data = await api("GET", "/api/army?" + q);
+  const data = await api_("GET", "/api/army?" + q);
   state.army = data.army && data.army.sources ? data.army : null;
   state.garrisons = data.garrisons || {};
   state.profile = data.profile || state.profile;
-  updateHud();
-  refreshEngagePanel();
+  render();
   return data;
 }
 
 function startPolling() {
   setInterval(async () => {
     try {
-      const data = await api("GET", `/api/army/events?role=${ROLE_DEFAULT}`);
+      const data = await api_("GET", `/api/army/events?role=${ROLE_DEFAULT}`);
       const before = state.army?.status;
       state.army = data.army;
       if (before !== "idle" && data.army?.status === "idle") {
@@ -414,8 +524,7 @@ function startPolling() {
         log(`军团到达 (${Math.round(data.army.pos?.x)},${Math.round(data.army.pos?.y)})`);
         loadArmy(false).catch(() => {});
       }
-      updateHud();
-      refreshEngagePanel();
+      render();
     } catch (err) {
       // 轮询失败不打断渲染，记一条即可
       state.lastError = String(err);
@@ -424,34 +533,6 @@ function startPolling() {
   setInterval(() => {
     loadArmy(false).catch(() => {});
   }, 5200);
-}
-
-function nearestGarrison() {
-  const a = state.army;
-  if (!a || !a.pos) return null;
-  let best = null;
-  for (const key of Object.keys(state.garrisons || {})) {
-    const g = state.garrisons[key];
-    if (!g || !g.pos) continue;
-    const dx = a.pos.x - g.pos.x;
-    const dy = a.pos.y - g.pos.y;
-    const dist = Math.sqrt(dx * dx + dy * dy);
-    if (!best || dist < best.dist) best = { key: key, g: g, dist: dist };
-  }
-  return best;
-}
-
-function refreshEngagePanel() {
-  const a = state.army;
-  const near = nearestGarrison();
-  const show = !!a && a.status === "idle" && near && near.dist <= 100 && !near.g.defeated;
-  // 结果展示中不收起面板（据点清除后 garrison.defeated 会翻转，避免盖掉战报）。
-  el.engage.hidden = !show && el.result.hidden;
-  if (show) {
-    el.stageTag.textContent = "stage " + near.key;
-    el.engageMsg.textContent = "";
-    el.btnEngage.disabled = !lineup;
-  }
 }
 
 // ---------- 行军 / 开战 / 领奖 ----------
@@ -468,7 +549,7 @@ async function orderMarch(x, y) {
   }
   const requestId = "m-" + Date.now();
   try {
-    const data = await api("POST", "/api/march", {
+    const data = await api_("POST", "/api/march", {
       role: ROLE_DEFAULT,
       request_id: requestId,
       to: { x: x, y: y },
@@ -477,7 +558,7 @@ async function orderMarch(x, y) {
     state.marching = true;
     state.marchDone = false;
     log(`行军受理 ${requestId} → (${x},${y}) eta=${data.eta_ms}ms`);
-    updateHud();
+    render();
   } catch (err) {
     state.lastError = String(err);
     log("march failed: " + err);
@@ -496,80 +577,64 @@ async function engage() {
   const near = nearestGarrison();
   if (!near) return;
   const requestId = "e-" + Date.now();
-  el.btnEngage.disabled = true;
+  state.engaging = true;
   state.replayError = "";
-  el.engageMsg.textContent = "开战中（等待战报，最多 60s）…";
+  render();
   try {
-    const data = await api("POST", "/api/engage", {
+    const data = await api_("POST", "/api/engage", {
       role: ROLE_DEFAULT,
       request_id: requestId,
       stage: parseInt(near.key, 10),
       lineup: parseLineupText(lineup),
     });
     state.engagedBattle = data.battleId;
-    state.claimed = !!data.claimed;
-    showResult(data);
+    applyReport(data);
     loadArmy(false).catch(() => {});
   } catch (err) {
     state.lastError = String(err);
-    el.engageMsg.textContent = "";
-    el.engageMsg.className = "msg bad";
-    el.engageMsg.textContent = "开战失败：" + err;
-    el.btnEngage.disabled = false;
+    log("开战失败：" + err);
+  } finally {
+    state.engaging = false;
+    render();
   }
 }
 
-function showResult(data) {
+function applyReport(data) {
   const report = data.report || {};
-  const reward = data.reward || {};
-  const win = report.winnerCamp === 0;
-  el.result.hidden = false;
-  el.verdict.textContent = win ? "胜利" : report.winnerCamp === 1 ? "战败" : "僵持";
-  el.verdict.className = "verdict " + (win ? "win" : report.winnerCamp === 1 ? "lose" : "draw");
-  el.rBattle.textContent = data.battleId;
-  el.rFrames.textContent = report.frames ?? "—";
-  el.rUnits.textContent = report.units ?? "—";
-  el.rAlive.textContent = report.alive ?? "—";
-  el.rReward.textContent = `${reward.gold ?? "—"} 金 / ${reward.exp ?? "—"} 经验`;
-  el.btnClaim.disabled = state.claimed;
-  el.btnClaim.textContent = state.claimed ? "已领取" : "领取奖励";
-  el.claimMsg.textContent = "";
-  el.claimMsg.className = "msg";
-  el.engageMsg.textContent = "";
+  state.report = {
+    battleId: data.battleId,
+    frames: report.frames,
+    units: report.units,
+    alive: report.alive,
+    reward: data.reward || null,
+    winnerCamp: report.winnerCamp,
+  };
+  state.claimed = !!data.claimed;
+  state.resultMsg = "";
   state.replayError = data.replay_error || "";
-  el.stageWrap.hidden = !!data.replay_error;
-  if (!data.replay_error) {
-    el.stage.src = `/art/experiments/battle3d/index.html?battle=0&t=${Date.now()}`;
-  } else {
-    log("replay_error: " + data.replay_error);
-  }
-  if (state.profile && data.profile) state.profile = data.profile;
-  updateHud();
+  state.replayUrl = data.replay_error ? "" : `/art/experiments/battle3d/index.html?battle=0&t=${Date.now()}`;
+  if (data.replay_error) log("replay_error: " + data.replay_error);
+  if (data.profile) state.profile = data.profile;
 }
 
 async function claim() {
   if (!state.engagedBattle || state.claimed) return;
-  el.btnClaim.disabled = true;
-  el.btnClaim.textContent = "领取中…";
   try {
-    const data = await api("POST", "/api/claim", {
+    const data = await api_("POST", "/api/claim", {
       role: ROLE_DEFAULT,
       battle_id: state.engagedBattle,
     });
     state.claimed = true;
-    el.btnClaim.textContent = "已领取";
-    el.claimMsg.className = "msg ok";
-    el.claimMsg.textContent = data.replayed
+    state.resultMsg = data.replayed
       ? "重复领取已忽略（幂等）。"
       : `已入账 +${data.reward?.gold ?? 0} 金 / +${data.reward?.exp ?? 0} 经验`;
     if (data.profile) state.profile = data.profile;
     loadArmy(false).catch(() => {});
   } catch (err) {
-    el.btnClaim.disabled = false;
-    el.btnClaim.textContent = "领取奖励";
-    el.claimMsg.className = "msg bad";
-    el.claimMsg.textContent = "领取失败：" + err;
+    state.resultMsg = "领取失败：" + err;
+    state.lastError = String(err);
   }
+  render();
 }
 
 // ---------- world 流 ----------
@@ -580,7 +645,6 @@ function openStream(session) {
   ws = new WebSocket(`${proto}://${location.host}/api/world/stream?session=${encodeURIComponent(session)}`);
   ws.onopen = () => {
     state.connected = true;
-    updateHud();
     log("websocket open");
   };
   ws.onmessage = (ev) => {
@@ -592,11 +656,10 @@ function openStream(session) {
   };
   ws.onerror = () => {
     state.connected = false;
-    updateHud();
+    render();
   };
   ws.onclose = () => {
     state.connected = false;
-    updateHud();
     log("websocket closed, reconnect in 5s");
     setTimeout(() => {
       if (state.session) openStream(state.session);
@@ -622,7 +685,7 @@ function handleStream(msg) {
       else entities.set(d.i, d);
       applyDelta(d, !!msg.key);
     }
-    updateHud();
+    render();
   } else if (msg.type === "notice") {
     log("notice reason=" + msg.notice?.reason + " " + (msg.notice?.detail || ""));
   } else if (msg.type === "stream_closed") {
@@ -637,20 +700,6 @@ function tick() {
   requestAnimationFrame(tick);
 }
 tick();
-
-// ---------- 事件绑定 ----------
-for (const btn of document.querySelectorAll(".formation")) {
-  btn.addEventListener("click", () => {
-    for (const b of document.querySelectorAll(".formation")) b.classList.remove("active");
-    btn.classList.add("active");
-    lineup = btn.dataset.lineup;
-    el.btnEngage.disabled = false;
-  });
-}
-document.querySelector('.formation[data-lineup="1,0,2;2,4,2;3,8,2"]').classList.add("active");
-el.btnEngage.addEventListener("click", engage);
-el.btnClaim.addEventListener("click", claim);
-$("reload").addEventListener("click", () => location.reload());
 
 // ---------- e2e 句柄 ----------
 function probe() {
@@ -681,11 +730,11 @@ window.__wt = {
   engage,
   claim,
   loadArmy,
-  refreshEngagePanel,
+  refreshEngagePanel: render,
   render: () => renderer.render(scene, camera),
   probe,
 };
 window.__wt.ready = true;
-updateHud();
+render();
 log("war table ready（P1.3）");
 login();

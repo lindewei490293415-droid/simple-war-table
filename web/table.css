@@ -1,63 +1,26 @@
-/* WAR TABLE · P1.3 战争桌（Three.js 沙盘） */
-:root {
-  /* 颜色全部来自 simple-ui 的令牌生成物（web/vendor/simple-ui/tokens.css），本文件不再定义色值。
-     保留旧变量名是为了不改动 100+ 条既有规则；新代码请直接用 --color-*。
-     同步：cd simple-ui && npm run vendor:web */
-  --bg: var(--color-surface-base);
-  --panel: var(--color-surface-panel-scrim);
-  --line: var(--color-border-subtle);
-  --ok: var(--color-status-ok);
-  --bad: var(--color-status-bad);
-  --blue: var(--color-status-info);
-  --text: var(--color-text-primary);
-  --dim: var(--color-text-muted);
+/* WAR TABLE 宿主外壳。
+   屏幕布局与组件样式全部来自 vendor/simple-ui（tokens.css / kit.css / screens/war-table.hud.css），
+   本文件只管页面级外壳与 Three.js 画布尺寸——不要在这里重写 HUD 的排版。 */
+
+html,
+body {
+  margin: 0;
+  height: 100%;
+  background: var(--color-surface-base);
+  color: var(--color-text-primary);
+  font: 14px/1.5 "Segoe UI", "Microsoft YaHei", sans-serif;
 }
-* { box-sizing: border-box; }
-html, body { margin: 0; height: 100%; background: var(--bg); color: var(--text); font: 14px/1.5 "Segoe UI", "Microsoft YaHei", sans-serif; }
 
-.hud {
-  position: fixed; inset: 0 0 auto 0; z-index: 20;
-  display: flex; align-items: center; gap: 14px; flex-wrap: wrap;
-  padding: 10px 16px; background: var(--panel); border-bottom: 1px solid var(--line);
+#screen {
+  height: 100%;
 }
-.brand { display: flex; align-items: center; gap: 10px; }
-.mark { display: grid; place-items: center; width: 38px; height: 38px; border-radius: 8px; background: var(--color-surface-raised); color: var(--blue); font-weight: 700; }
-.brand h1 { margin: 0; font-size: 16px; letter-spacing: 1px; }
-.brand p { margin: 0; font-size: 11px; color: var(--dim); }
-.nav { margin-left: auto; display: flex; gap: 8px; align-items: center; }
-button { padding: 7px 16px; border-radius: 6px; border: 1px solid var(--color-border-strong); background: var(--color-surface-raised); color: var(--text); cursor: pointer; font-size: 13px; }
-button:disabled { opacity: 0.45; cursor: default; }
-button:not(:disabled):hover { background: var(--color-surface-hover); }
 
-.stage { position: fixed; inset: 59px 0 0 0; }
-#canvasHost, #canvasHost canvas { position: absolute; inset: 0; width: 100%; height: 100%; display: block; }
-
-.panel { position: fixed; left: 16px; bottom: 16px; z-index: 20; width: 430px; max-width: calc(100vw - 32px); padding: 14px 16px; background: var(--panel); border: 1px solid var(--line); border-radius: 10px; }
-.hint { margin: 0 0 8px; color: var(--dim); font-size: 13px; }
-.hint b { color: var(--text); font-weight: 600; }
-
-.engage h2 { margin: 0 0 6px; font-size: 15px; }
-.tag { font-size: 11px; color: var(--dim); border: 1px solid var(--line); border-radius: 999px; padding: 1px 8px; vertical-align: middle; }
-.formations { display: flex; gap: 8px; margin: 8px 0; }
-.formation { flex: 1; text-align: center; padding: 8px 6px; line-height: 1.3; }
-.formation small { color: var(--dim); }
-.formation.active { border-color: var(--blue); background: var(--color-surface-hover); }
-.row { display: flex; align-items: center; gap: 10px; margin-top: 8px; }
-.msg { font-size: 12px; color: var(--dim); }
-.msg.bad { color: var(--bad); }
-.msg.ok { color: var(--ok); }
-
-.result { margin-top: 10px; border-top: 1px solid var(--line); padding-top: 10px; }
-.verdict { font-size: 20px; font-weight: 700; margin-bottom: 4px; }
-.verdict.win { color: var(--ok); }
-.verdict.lose { color: var(--bad); }
-.verdict.draw { color: var(--dim); }
-.stats { font-size: 12px; color: var(--dim); }
-.stageWrap { margin-top: 10px; }
-.stageWrap iframe { width: 100%; height: 300px; border: 1px solid var(--line); border-radius: 8px; background: var(--color-surface-base); }
-
-/* 定位留给本屏；字体与颜色由 kit 的 .ui-log 提供 */
-.log {
-  position: fixed; right: 16px; bottom: 16px; z-index: 20; width: 330px; max-height: 200px;
-  overflow: hidden; padding: 8px 12px; background: var(--panel); border: 1px solid var(--line); border-radius: 10px;
+/* 屏幕 CSS 只给 canvas 宿主定位；WebGL 画布本身要铺满宿主 */
+[data-ui="hud.canvas"],
+[data-ui="hud.canvas"] canvas {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  display: block;
 }
