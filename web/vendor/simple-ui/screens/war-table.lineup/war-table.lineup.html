@@ -1,0 +1,73 @@
+<!-- screens\war-table.lineup\war-table.lineup.html — 由 simple-ui 同步，请勿手改。
+     源：simple-ui/src/screens/war-table.lineup/war-table.lineup.html
+     同步：cd simple-ui && npm run vendor:web
+     校验：npm run vendor:web -- --check（不一致即失败） -->
+<!-- war-table.lineup · 静态骨架。region 与 data-ui 严格对齐 screen.manifest.json；
+     动态槽位由 lineup.js 的 render(state, data) 填充（棋盘 81 格由 JS 生成）。 -->
+<div class="lineup-screen">
+  <header class="lineup-bar">
+    <div class="lineup-brand" data-ui="lineup.brand">
+      <span class="lineup-mark">WT</span>
+      <div>
+        <h1>WAR TABLE</h1>
+        <p>P0.5 · 布阵 → 6v6 → 结算</p>
+      </div>
+    </div>
+
+    <div class="lineup-profile" data-ui="lineup.profile">
+      <span class="lineup-kv">role <b data-ui="lineup.profile.role">—</b></span>
+      <span class="lineup-kv">gold <b data-ui="lineup.profile.gold">—</b></span>
+      <span class="lineup-kv">exp <b data-ui="lineup.profile.exp">—</b></span>
+      <span class="lineup-kv">战绩 <b data-ui="lineup.profile.record">—</b></span>
+    </div>
+
+    <nav class="lineup-nav" data-ui="lineup.nav">
+      <a class="ui-navlink" href="#replay" data-ui="lineup.nav.replay">battle3d 回放</a>
+      <a class="ui-navlink" href="#world" data-ui="lineup.nav.world">世界流</a>
+      <button class="ui-button ui-button--ghost" type="button" data-ui="lineup.nav.reload">刷新档案</button>
+    </nav>
+  </header>
+
+  <main class="lineup-layout">
+    <section class="ui-panel lineup-board-panel">
+      <h2 class="ui-panel__title">布阵 · 9×9 · 我方左四列</h2>
+      <div class="lineup-axis" aria-hidden="true"><span>我方后排</span><span>战线</span><span>敌方</span></div>
+      <div class="lineup-board" data-ui="lineup.board" role="group" aria-label="9x9 布阵棋盘"></div>
+      <div class="lineup-hint" data-ui="lineup.hint">
+        <span data-ui="lineup.hint.text">…</span>
+        <button class="ui-button ui-button--ghost" type="button" data-ui="lineup.hint.random">随机布阵</button>
+      </div>
+    </section>
+
+    <aside class="ui-panel lineup-side">
+      <h2 class="ui-panel__title">出征</h2>
+      <div class="lineup-roster" data-ui="lineup.roster"></div>
+
+      <div class="lineup-engage" data-ui="lineup.engage" aria-live="polite">
+        <button class="ui-button ui-button--primary" type="button" data-ui="lineup.engage.start" disabled>开 战</button>
+        <p class="lineup-msg" data-ui="lineup.engage.msg"></p>
+      </div>
+
+      <div class="lineup-result" data-ui="lineup.result" hidden>
+        <div class="lineup-result-head">
+          <span class="lineup-verdict" data-ui="lineup.result.verdict">—</span>
+          <span class="lineup-battle" data-ui="lineup.result.battle">battle —</span>
+        </div>
+        <div class="lineup-stats" data-ui="lineup.result.stats">
+          <div class="ui-row"><span class="ui-row__label">帧数</span><span class="ui-row__value" data-ui="lineup.result.frames">—</span></div>
+          <div class="ui-row"><span class="ui-row__label">单位</span><span class="ui-row__value" data-ui="lineup.result.units">—</span></div>
+          <div class="ui-row"><span class="ui-row__label">存活</span><span class="ui-row__value" data-ui="lineup.result.alive">—</span></div>
+          <div class="ui-row"><span class="ui-row__label">奖励</span><span class="ui-row__value" data-ui="lineup.result.reward">—</span></div>
+        </div>
+        <button class="ui-button ui-button--primary" type="button" data-ui="lineup.result.claim">领取奖励</button>
+        <p class="lineup-msg" data-ui="lineup.result.claimMsg" aria-live="polite"></p>
+      </div>
+    </aside>
+  </main>
+
+  <section class="lineup-stage" data-ui="lineup.replay" hidden>
+    <h2 class="ui-panel__title">战斗回放 · battle3d</h2>
+    <p class="lineup-msg lineup-msg--bad" data-ui="lineup.replay.error" hidden></p>
+    <iframe data-ui="lineup.replay.stage" title="battle3d replay"></iframe>
+  </section>
+</div>

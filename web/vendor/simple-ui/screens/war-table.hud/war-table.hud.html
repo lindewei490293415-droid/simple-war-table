@@ -1,0 +1,71 @@
+<!-- screens\war-table.hud\war-table.hud.html — 由 simple-ui 同步，请勿手改。
+     源：simple-ui/src/screens/war-table.hud/war-table.hud.html
+     同步：cd simple-ui && npm run vendor:web
+     校验：npm run vendor:web -- --check（不一致即失败） -->
+<!-- war-table.hud · 静态骨架。
+     region 顺序与 testId 严格对齐 screen.manifest.json v0.3；
+     动态槽位由 war-table.hud.js 的 render(state, data) 填充。
+     组件类名来自 src/kit/generated/kit.css。 -->
+<div class="hud-screen">
+  <header class="hud-screen__bar">
+    <div class="hud-screen__brand" data-ui="hud.brand">
+      <span class="hud-screen__mark">WT</span>
+      <div>
+        <h1>WAR TABLE</h1>
+        <p class="hud-screen__version">P1.3 · worldsim 战争桌</p>
+      </div>
+    </div>
+
+    <div class="hud-screen__chips" data-ui="hud.status" aria-live="polite">
+      <div class="ui-toolbar">
+        <span class="ui-chip" data-ui="hud.status.conn">LOADING</span>
+        <span class="ui-chip" data-ui="hud.status.role">role —</span>
+        <span class="ui-chip" data-ui="hud.status.army">军团 —</span>
+        <span class="ui-chip" data-ui="hud.status.res">金 — / 经验 —</span>
+        <span class="ui-chip" data-ui="hud.status.ws">ws —</span>
+        <span class="ui-chip" data-ui="hud.status.errors">errors 0</span>
+      </div>
+    </div>
+
+    <nav class="hud-screen__nav" data-ui="hud.nav">
+      <a class="ui-navlink" href="#lineup" data-ui="nav.lineup">布阵</a>
+      <a class="ui-navlink" href="#battle" data-ui="nav.battle">战斗</a>
+      <a class="ui-navlink" href="#world" data-ui="nav.world">世界流</a>
+      <button class="ui-button ui-button--ghost" type="button" data-ui="app.reload">重载</button>
+    </nav>
+  </header>
+
+  <main class="hud-screen__stage">
+    <div class="hud-screen__canvas" data-ui="hud.canvas"></div>
+
+    <section class="ui-panel hud-screen__panel" data-ui="hud.panel">
+      <p class="hud-screen__hint" data-ui="hud.hint">…</p>
+
+      <div data-ui="hud.engage" hidden>
+        <h2 class="hud-screen__engage-title">据点战 <span class="ui-chip" data-ui="hud.engage.stage">stage —</span></h2>
+        <div class="hud-screen__formations" data-ui="hud.engage.formations"></div>
+        <div class="hud-screen__actions">
+          <button class="ui-button ui-button--primary" type="button" data-ui="battle.engage" disabled>开战</button>
+          <span class="hud-screen__msg" data-ui="hud.engage.msg"></span>
+        </div>
+      </div>
+
+      <div class="hud-screen__result" data-ui="hud.result" hidden>
+        <p class="hud-screen__verdict" data-ui="hud.result.verdict">—</p>
+        <div data-ui="hud.result.stats"></div>
+        <div class="hud-screen__actions">
+          <button class="ui-button" type="button" data-ui="battle.claim">领取奖励</button>
+          <span class="hud-screen__msg" data-ui="hud.result.msg"></span>
+        </div>
+      </div>
+
+      <div class="hud-screen__replay" data-ui="hud.replay" hidden>
+        <p class="hud-screen__hint">battle3d 回放（BFF 已热切换本场战报）：</p>
+        <p class="hud-screen__replay-error" data-ui="hud.replay.error" hidden></p>
+        <iframe title="battle3d replay" data-ui="hud.replay.stage"></iframe>
+      </div>
+    </section>
+
+    <aside class="ui-log hud-screen__log" data-ui="hud.log" role="log" aria-live="polite"></aside>
+  </main>
+</div>

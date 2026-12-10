@@ -1,0 +1,213 @@
+/* screens\war-table.hud\war-table.hud.css — 由 simple-ui 同步，请勿手改。
+   源：simple-ui/src/screens/war-table.hud/war-table.hud.css
+   同步：cd simple-ui && npm run vendor:web
+   校验：npm run vendor:web -- --check（不一致即失败） */
+/* war-table.hud 的屏幕级布局。
+   组件样式在 src/kit/generated/kit.css；这里只负责"region 摆在哪"。
+   布局值全部来自 size.* 令牌（取自产品 table.css 的实测值）。 */
+
+.hud-screen {
+  display: flex;
+  flex-direction: column;
+  height: 100%;
+  overflow: hidden;
+}
+
+/* ---- 顶栏：brand + chips + nav ---- */
+
+.hud-screen__bar {
+  display: flex;
+  align-items: center;
+  gap: var(--space-4);
+  padding: var(--space-2) var(--space-4);
+  border-bottom: 1px solid var(--color-border-subtle);
+  background: var(--color-surface-panel);
+}
+
+.hud-screen__brand {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+}
+
+.hud-screen__mark {
+  display: grid;
+  place-items: center;
+  width: var(--space-5);
+  height: var(--space-5);
+  border-radius: var(--radius-md);
+  background: var(--color-surface-raised);
+  color: var(--color-status-info);
+  font-weight: var(--font-weight-title);
+}
+
+.hud-screen__brand h1 {
+  margin: 0;
+  font-size: var(--font-size-title);
+  line-height: var(--line-height-title);
+  letter-spacing: 0.06em;
+}
+
+.hud-screen__version {
+  margin: 0;
+  color: var(--color-text-muted);
+  font-size: var(--font-size-chip);
+}
+
+.hud-screen__chips {
+  flex: 1;
+}
+
+.hud-screen__nav {
+  margin-left: auto;
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+}
+
+/* ---- 主区：canvas 填满，面板浮在左下，日志浮在右下 ---- */
+
+.hud-screen__stage {
+  position: relative;
+  flex: 1;
+}
+
+.hud-screen__canvas {
+  position: absolute;
+  inset: 0;
+  background:
+    linear-gradient(var(--color-border-subtle) 1px, transparent 1px) 0 0 / 64px 64px,
+    linear-gradient(90deg, var(--color-border-subtle) 1px, transparent 1px) 0 0 / 64px 64px,
+    var(--color-surface-base);
+}
+
+.hud-screen__panel {
+  position: absolute;
+  left: var(--space-4);
+  bottom: var(--space-4);
+  width: var(--size-panel-width);
+  max-width: calc(100% - 2 * var(--space-4));
+}
+
+.hud-screen__hint {
+  margin: 0;
+  color: var(--color-text-muted);
+  font-size: var(--font-size-body);
+}
+
+.hud-screen__engage-title {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+  margin: 0 0 var(--space-2);
+  font-size: var(--font-size-title);
+  line-height: var(--line-height-title);
+  font-weight: var(--font-weight-title);
+}
+
+.hud-screen__formations {
+  display: flex;
+  gap: var(--space-2);
+  margin: var(--space-2) 0;
+}
+
+.hud-screen__formations .ui-button {
+  flex: 1;
+}
+
+.hud-screen__actions {
+  display: flex;
+  align-items: center;
+  gap: var(--space-3);
+  margin-top: var(--space-2);
+}
+
+.hud-screen__msg {
+  color: var(--color-text-muted);
+  font-size: var(--font-size-chip);
+}
+
+.hud-screen__msg--bad {
+  color: var(--color-status-bad);
+}
+
+.hud-screen__msg--ok {
+  color: var(--color-status-ok);
+}
+
+/* ---- 战报 ---- */
+
+.hud-screen__result {
+  margin-top: var(--space-3);
+  border-top: 1px solid var(--color-border-subtle);
+  padding-top: var(--space-3);
+}
+
+.hud-screen__verdict {
+  margin: 0 0 var(--space-1);
+  font-size: var(--font-size-verdict);
+  line-height: var(--line-height-verdict);
+  font-weight: var(--font-weight-verdict);
+  color: var(--text-color-verdict);
+}
+
+.hud-screen__verdict--win {
+  color: var(--color-status-ok);
+}
+
+.hud-screen__verdict--lose {
+  color: var(--color-status-bad);
+}
+
+.hud-screen__verdict--draw {
+  color: var(--color-text-muted);
+}
+
+/* ---- 回放 ---- */
+
+.hud-screen__replay {
+  margin-top: var(--space-3);
+}
+
+.hud-screen__replay-error {
+  margin: 0 0 var(--space-2);
+  color: var(--color-status-bad);
+  font-size: var(--font-size-chip);
+}
+
+.hud-screen__replay iframe {
+  width: 100%;
+  border: 1px solid var(--color-border-subtle);
+  border-radius: var(--radius-md);
+  background: var(--color-surface-base);
+}
+
+/* ---- 日志 ---- */
+
+.hud-screen__log {
+  position: absolute;
+  right: var(--space-4);
+  bottom: var(--space-4);
+  width: var(--size-log-width);
+  max-height: var(--size-log-max-height);
+  padding: var(--space-2) var(--space-3);
+  border: 1px solid var(--color-border-subtle);
+  border-radius: var(--radius-md);
+  background: var(--color-surface-panel);
+}
+
+/* ---- 状态标记 ---- */
+
+.hud-screen__chip-stale {
+  text-decoration: none;
+}
+
+.hud-screen__chip-stale::after {
+  content: "（旧）";
+  color: var(--color-status-bad);
+}
+
+/* 比 .hud-screen__* 的 display 更高优先级，无需 !important */
+.hud-screen [hidden] {
+  display: none;
+}
