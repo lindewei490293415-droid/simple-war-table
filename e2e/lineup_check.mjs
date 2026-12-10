@@ -167,46 +167,46 @@ async function main() {
     await send("Network.enable");
     await send("Page.enable");
 
-    // 静态结构与 profile
-    await waitFor("document.querySelectorAll('#board button[data-cell]').length === 81", "9x9 棋盘 81 格");
+    // 静态结构与 profile（锚点用契约的 data-ui，不再依赖产品页手写的 id）
+    await waitFor("document.querySelectorAll('[data-ui=\"lineup.board\"] button[data-cell]').length === 81", "9x9 棋盘 81 格");
     ok("棋盘 81 格");
-    await waitFor("document.querySelectorAll('#roster button[data-hero]').length === 3", "3 张英雄卡");
+    await waitFor("document.querySelectorAll('[data-ui=\"lineup.roster\"] button[data-hero]').length === 3", "3 张英雄卡");
     ok("英雄卡 3 张");
-    await waitFor("document.getElementById('gold').textContent !== '—'", "档案加载（/api/profile）", 30000);
-    ok("档案加载 " + (await evaluate("document.getElementById('role').textContent")));
+    await waitFor("document.querySelector('[data-ui=\"lineup.profile.gold\"]').textContent !== '—'", "档案加载（/api/profile）", 30000);
+    ok("档案加载 " + (await evaluate("document.querySelector('[data-ui=\"lineup.profile.role\"]').textContent")));
 
     // 开战（默认 3 个单位已上阵）
-    await waitFor("document.getElementById('start') && !document.getElementById('start').disabled", "开战按钮可用", 15000);
-    await evaluate("document.getElementById('start').click()");
+    await waitFor("document.querySelector('[data-ui=\"lineup.engage.start\"]') && !document.querySelector('[data-ui=\"lineup.engage.start\"]').disabled", "开战按钮可用", 15000);
+    await evaluate("document.querySelector('[data-ui=\"lineup.engage.start\"]').click()");
     ok("点击开战");
     await waitFor(
-        "!document.getElementById('result').hidden && document.getElementById('verdict').textContent !== '—'",
+        "!document.querySelector('[data-ui=\"lineup.result\"]').hidden && document.querySelector('[data-ui=\"lineup.result.verdict\"]').textContent !== '—'",
         "开战返回战报",
         120000,
     );
 
-    const verdict = await evaluate("document.getElementById('verdict').textContent");
-    const battle = await evaluate("document.getElementById('battle').textContent");
-    const frames = Number(await evaluate("document.getElementById('frames').textContent"));
-    const units = Number(await evaluate("document.getElementById('units').textContent"));
-    const alive = Number(await evaluate("document.getElementById('alive').textContent"));
-    const reward = await evaluate("document.getElementById('reward').textContent");
+    const verdict = await evaluate("document.querySelector('[data-ui=\"lineup.result.verdict\"]').textContent");
+    const battle = await evaluate("document.querySelector('[data-ui=\"lineup.result.battle\"]').textContent");
+    const frames = Number(await evaluate("document.querySelector('[data-ui=\"lineup.result.frames\"]').textContent"));
+    const units = Number(await evaluate("document.querySelector('[data-ui=\"lineup.result.units\"]').textContent"));
+    const alive = Number(await evaluate("document.querySelector('[data-ui=\"lineup.result.alive\"]').textContent"));
+    const reward = await evaluate("document.querySelector('[data-ui=\"lineup.result.reward\"]').textContent");
     ok(`战报 ${battle} verdict=${verdict} frames=${frames} units=${units} alive=${alive} reward=${reward}`);
     if (!(frames > 0)) fail(`frames=${frames}`);
     if (units !== 6) fail(`units=${units}（期望 6）`);
     if (!/battle\s+\d+/.test(battle)) fail(`battleId 缺失：${battle}`);
 
     await waitFor(
-        "(() => { const s = document.getElementById('stage').getAttribute('src') || ''; return s.includes('/art/experiments/battle3d/index.html'); })()",
+        "(() => { const s = document.querySelector('[data-ui=\"lineup.replay.stage\"]').getAttribute('src') || ''; return s.includes('/art/experiments/battle3d/index.html'); })()",
         "battle3d 回放嵌入",
         15000,
     );
     ok("battle3d iframe 已嵌入");
 
     // 领奖（幂等）
-    await evaluate("document.getElementById('claim').click()");
-    await waitFor("document.getElementById('claim').textContent === '已领取'", "领奖完成", 30000);
-    const claimMsg = await evaluate("document.getElementById('claimMsg').textContent");
+    await evaluate("document.querySelector('[data-ui=\"lineup.result.claim\"]').click()");
+    await waitFor("document.querySelector('[data-ui=\"lineup.result.claim\"]').textContent === '已领取'", "领奖完成", 30000);
+    const claimMsg = await evaluate("document.querySelector('[data-ui=\"lineup.result.claimMsg\"]').textContent");
     if (!claimMsg || /失败/.test(claimMsg)) fail(`claimMsg="${claimMsg}"`);
     ok("领奖 " + claimMsg);
 
@@ -221,25 +221,25 @@ async function main() {
     let frame = null;
     if (MEASURE) {
         await waitFor(
-            "(() => { const w = document.getElementById('stage').contentWindow; return !!(w && w.__b3dReady); })()",
+            "(() => { const w = document.querySelector('[data-ui="lineup.replay.stage"]').contentWindow; return !!(w && w.__b3dReady); })()",
             "battle3d 就绪",
             30000,
         );
-        const hasPlay = await evaluate("!!document.getElementById('stage').contentWindow.document.getElementById('play')");
+        const hasPlay = await evaluate("!!document.querySelector('[data-ui="lineup.replay.stage"]').contentWindow.document.getElementById('play')");
         if (!hasPlay) fail("battle3d 缺 #play，无法重播");
         else {
-            await evaluate("document.getElementById('stage').contentWindow.__b3d.setFrame(0)");
-            await evaluate("document.getElementById('stage').contentWindow.document.getElementById('play').click()");
+            await evaluate("document.querySelector('[data-ui="lineup.replay.stage"]').contentWindow.__b3d.setFrame(0)");
+            await evaluate("document.querySelector('[data-ui="lineup.replay.stage"]').contentWindow.document.getElementById('play').click()");
             ok("battle3d 从 frame 0 播放");
         }
         await waitFor(
-            "(() => { const w = document.getElementById('stage').contentWindow; return !!(w && w.__b3d && w.__b3d.runtime.playing); })()",
+            "(() => { const w = document.querySelector('[data-ui="lineup.replay.stage"]').contentWindow; return !!(w && w.__b3d && w.__b3d.runtime.playing); })()",
             "battle3d 播放中",
             15000,
         );
         ok("battle3d 播放中，开始同屏采样");
         const deltas = await evaluate(`new Promise((resolve) => {
-            const w = document.getElementById("stage").contentWindow;
+            const w = document.querySelector('[data-ui="lineup.replay.stage"]').contentWindow;
             const d = [];
             let last = performance.now();
             function tick(now) {
@@ -259,11 +259,11 @@ async function main() {
             const p95 = Number(pct(0.95).toFixed(2));
             const fps = Number((1000 / median).toFixed(1));
             const dropped = samples.filter((d) => d > 20).length;
-            const state = JSON.parse(String(await evaluate("JSON.stringify(document.getElementById('stage').contentWindow.__b3d.state)")));
-            const check = JSON.parse(String(await evaluate("JSON.stringify(document.getElementById('stage').contentWindow.__b3d.checkRendered())")));
-            const errs = JSON.parse(String(await evaluate("JSON.stringify(document.getElementById('stage').contentWindow.__b3dErrors || [])")));
+            const state = JSON.parse(String(await evaluate("JSON.stringify(document.querySelector('[data-ui="lineup.replay.stage"]').contentWindow.__b3d.state)")));
+            const check = JSON.parse(String(await evaluate("JSON.stringify(document.querySelector('[data-ui="lineup.replay.stage"]').contentWindow.__b3d.checkRendered())")));
+            const errs = JSON.parse(String(await evaluate("JSON.stringify(document.querySelector('[data-ui="lineup.replay.stage"]').contentWindow.__b3dErrors || [])")));
             const renderer = await evaluate(`(() => {
-                const w = document.getElementById("stage").contentWindow;
+                const w = document.querySelector('[data-ui="lineup.replay.stage"]').contentWindow;
                 const c = w.document.querySelector("canvas");
                 const gl = c && (c.getContext("webgl2") || c.getContext("webgl"));
                 const e = gl && gl.getExtension("WEBGL_debug_renderer_info");

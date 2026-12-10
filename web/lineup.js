@@ -1,13 +1,24 @@
-// P0.5 product shell: 9x9 lineup -> real 6v6 -> battle3d -> claim.
+// WAR TABLE · 布阵页宿主：9x9 lineup -> real 6v6 -> battle3d -> claim.
+//
+// 职责边界（B 方案）：
+//   - 数据源：档案 / 开战（幂等重试）/ 领奖；
+//   - 布阵规则：选将、落子（含换位/撤回）、随机布阵、敌方固定阵型；
+//   - 适配器：把领域状态投影成屏幕的 (state, view-model)，把屏幕 intent 翻译成调用。
+//   布阵屏的骨架、样式、渲染器都来自 vendor/simple-ui（simple-ui 的 war-table.lineup 屏幕），
+//   本文件不手写任何界面 DOM。
+import { bind } from "/vendor/simple-ui/screens/war-table.lineup/war-table.lineup.js";
+
+const SCREEN_BASE = "/vendor/simple-ui/screens/war-table.lineup";
+const ROUTES = { replay: "/", world: "/world.html" };
+
 const ROWS = 9;
-const COLS = 9;
 const PLAYER_MAX_COL = 3;
 const ROLE = 26045;
 
 const HEROES = [
-  { id: 1, name: "铁卫", glyph: "铁", tone: "info" },
-  { id: 2, name: "弓手", glyph: "弓", tone: "ok" },
-  { id: 3, name: "术士", glyph: "术", tone: "accent" },
+  { id: 1, name: "铁卫", glyph: "铁", tone: "info", role: "前排 / 承伤" },
+  { id: 2, name: "弓手", glyph: "弓", tone: "ok", role: "中排 / 输出" },
+  { id: 3, name: "术士", glyph: "术", tone: "accent", role: "后排 / 爆发" },
 ];
 
 // Fixed P0 opponent (mirrors campaign_srv BuildEnemyLineup).
@@ -17,28 +28,35 @@ const ENEMY = [
   { unitId: 6, row: 6, col: 6 },
 ];
 
-const boardEl = document.getElementById("board");
-const rosterEl = document.getElementById("roster");
-const hintEl = document.getElementById("hint");
-const msgEl = document.getElementById("msg");
-const startBtn = document.getElementById("start");
-const randomBtn = document.getElementById("random");
-const resultEl = document.getElementById("result");
-const claimBtn = document.getElementById("claim");
-const claimMsgEl = document.getElementById("claimMsg");
-const stageWrap = document.getElementById("stageWrap");
-const stageEl = document.getElementById("stage");
-const stageSub = document.getElementById("stageSub");
-
+const state = {
+  profile: null,
+  profileError: "",
+  busy: false,
+  report: null,
+  claimed: false,
+  claimMsg: "",
+  replayUrl: "",
+  replayError: "",
+  msg: "",
+  msgTone: null,
+};
 let selected = 1;
 let placed = {
   1: { row: 4, col: 1 },
   2: { row: 2, col: 2 },
   3: { row: 6, col: 2 },
 };
-let current = null;
-let claimed = false;
+let api = null;
 
+// ---------- 屏幕挂载：vendor 骨架 + 渲染器 ----------
+const skeleton = await (await fetch(`${SCREEN_BASE}/war-table.lineup.html`)).text();
+// 用 DOMParser + importNode 注入自有可信骨架，不走 innerHTML
+const parsed = new DOMParser().parseFromString(skeleton, "text/html");
+const root = document.importNode(parsed.body.firstElementChild, true);
+document.getElementById("screen").replaceChildren(root);
+api = bind(root, { onIntent, routes: ROUTES });
+
+// ---------- 布阵规则 ----------
 function heroOf(id) {
   return HEROES.find((h) => h.id === id);
 }
@@ -51,90 +69,26 @@ function occupantOf(row, col) {
   return 0;
 }
 
-function render() {
-  boardEl.textContent = "";
-  for (let row = 0; row < ROWS; row++) {
-    for (let col = 0; col < COLS; col++) {
-      const cell = document.createElement("button");
-      cell.type = "button";
-      cell.className = "cell";
-      cell.setAttribute("aria-label", `第 ${row + 1} 行 第 ${col + 1} 列${col <= PLAYER_MAX_COL ? "（我方）" : "（敌方）"}`);
-      cell.dataset.row = String(row);
-      cell.dataset.col = String(col);
-      cell.dataset.cell = `${row},${col}`;
-      if (col <= PLAYER_MAX_COL) cell.classList.add("own");
-      if (col > PLAYER_MAX_COL) cell.classList.add("enemy");
-
-      const heroId = occupantOf(row, col);
-      if (heroId > 0) {
-        const hero = heroOf(heroId);
-        cell.classList.add("occ");
-        cell.appendChild(piece(hero.glyph, hero.tone));
-        cell.title = `${hero.name} · R${row + 1}C${col + 1}`;
-      } else {
-        const enemy = ENEMY.find((e) => e.row === row && e.col === col);
-        if (enemy) {
-          cell.classList.add("enemy-occ");
-          cell.appendChild(piece("敌", "bad"));
-          cell.title = `敌方单位 R${row + 1}C${col + 1}`;
-        }
-      }
-      cell.addEventListener("click", () => onCell(row, col));
-      boardEl.appendChild(cell);
-    }
-  }
-  renderRoster();
-  startBtn.disabled = !allPlaced();
-  hintEl.textContent = allPlaced()
-    ? `已就位：${lineupText()}`
-    : "选左侧英雄，然后点亮我方区域（左 4 列）。";
+function allPlaced() {
+  return [1, 2, 3].every((id) => placed[id]);
 }
 
-function piece(text, tone) {
-  const span = document.createElement("span");
-  span.className = `piece piece--${tone}`;
-  const inner = document.createElement("span");
-  inner.textContent = text;
-  span.appendChild(inner);
-  return span;
+function lineupText() {
+  return [1, 2, 3]
+    .filter((id) => placed[id])
+    .map((id) => `${id},${placed[id].row},${placed[id].col}`)
+    .join(";");
 }
 
-function renderRoster() {
-  rosterEl.textContent = "";
-  for (const hero of HEROES) {
-    const button = document.createElement("button");
-    button.type = "button";
-    button.className = "hero" + (selected === hero.id ? " active" : "");
-    button.dataset.hero = String(hero.id);
-    const dot = document.createElement("span");
-    dot.className = `dot dot--${hero.tone}`;
-    dot.textContent = hero.glyph;
-    const meta = document.createElement("span");
-    meta.className = "meta";
-    const name = document.createElement("b");
-    name.textContent = `0${hero.id} · ${hero.name}`;
-    const tag = document.createElement("span");
-    tag.textContent = hero.id === 1 ? "前排 / 承伤" : hero.id === 2 ? "中排 / 输出" : "后排 / 爆发";
-    meta.appendChild(name);
-    meta.appendChild(tag);
-    const pos = document.createElement("span");
-    pos.className = "pos";
-    const cell = placed[hero.id];
-    pos.textContent = cell ? `R${cell.row + 1}C${cell.col + 1}` : "未上阵";
-    button.appendChild(dot);
-    button.appendChild(meta);
-    button.appendChild(pos);
-    button.addEventListener("click", () => {
-      selected = hero.id;
-      render();
-    });
-    rosterEl.appendChild(button);
-  }
+function setMsg(text, tone = null) {
+  state.msg = text;
+  state.msgTone = tone;
 }
 
 function onCell(row, col) {
   if (col > PLAYER_MAX_COL) {
-    msg("敌方半场不能布阵。");
+    setMsg("敌方半场不能布阵。");
+    render();
     return;
   }
   const occupant = occupantOf(row, col);
@@ -149,31 +103,138 @@ function onCell(row, col) {
     if (!placed[occupant]) delete placed[occupant];
   }
   placed[selected] = { row, col };
+  setMsg("");
   render();
 }
 
-function allPlaced() {
-  return [1, 2, 3].every((id) => placed[id]);
+function randomLineup() {
+  const cells = [];
+  while (cells.length < 3) {
+    const row = Math.floor(Math.random() * ROWS);
+    const col = Math.floor(Math.random() * (PLAYER_MAX_COL + 1));
+    if (!cells.some((c) => c.row === row && c.col === col)) cells.push({ row, col });
+  }
+  placed = { 1: cells[0], 2: cells[1], 3: cells[2] };
+  // 随机布阵是"重开一局"的入口：把上一场的战报清掉，回到可编辑态
+  state.report = null;
+  state.claimed = false;
+  state.claimMsg = "";
+  state.replayUrl = "";
+  state.replayError = "";
+  setMsg("随机布阵完成");
+  render();
 }
 
-function lineupText() {
-  return [1, 2, 3]
-    .filter((id) => placed[id])
-    .map((id) => `${id},${placed[id].row},${placed[id].col}`)
-    .join(";");
+// ---------- 适配器：领域状态 → 屏幕 (state, view-model) ----------
+function deriveState() {
+  if (state.busy) return "pending";
+  if (state.report) return "settled";
+  if (state.profileError) return "error";
+  if (!state.profile) return "loading";
+  return "ready";
 }
 
-function msg(text, bad = false) {
-  msgEl.textContent = text;
-  msgEl.className = "msg" + (bad ? " bad" : "");
+function hintText(screenState) {
+  switch (screenState) {
+    case "loading":
+      return "正在加载档案…";
+    case "error":
+      return "档案不可用，先刷新档案。";
+    case "pending":
+      return "开战中，布阵已锁定。";
+    case "settled":
+      return "战报已出。领取后可重新布阵。";
+    default:
+      return allPlaced()
+        ? `已就位：${lineupText()}`
+        : "选左侧英雄，然后点亮我方区域（左 4 列）。";
+  }
 }
 
-function setBusy(busy) {
-  startBtn.disabled = busy || !allPlaced();
-  randomBtn.disabled = busy;
-  startBtn.textContent = busy ? "开战中…" : "开 战";
+function viewModel(screenState) {
+  const cells = {};
+  for (const id of [1, 2, 3]) {
+    const c = placed[id];
+    if (c) cells[`${c.row},${c.col}`] = String(id);
+  }
+  return {
+    session: { roleId: String(ROLE) },
+    profile: {
+      gold: state.profile?.gold ?? null,
+      exp: state.profile?.exp ?? null,
+      record: state.profile ? `${state.profile.wins ?? 0} 胜 / ${state.profile.battles ?? 0} 场` : null,
+    },
+    roster: HEROES.map((h) => ({
+      heroId: String(h.id),
+      name: h.name,
+      glyph: h.glyph,
+      role: h.role,
+      tone: h.tone,
+      placed: !!placed[h.id],
+    })),
+    enemy: ENEMY,
+    selectedHero: selected ? String(selected) : null,
+    lineup: { cells, filled: Object.keys(cells).length },
+    battleReport: state.report,
+    claimed: state.claimed,
+    claimMsg: state.claimMsg,
+    replayUrl: state.replayUrl,
+    replayError: state.replayError,
+    busy: state.busy,
+    hint: hintText(screenState),
+    msg: state.msg,
+    msgTone: state.msgTone,
+  };
 }
 
+// 只在 view-model 真的变了才重绘（开战重试循环会频繁调 render）
+let lastSig = "";
+let lastState = "";
+function render() {
+  if (!api) return;
+  const screenState = deriveState();
+  const vm = viewModel(screenState);
+  const sig = screenState + "|" + JSON.stringify(vm);
+  if (sig === lastSig) return;
+  lastSig = sig;
+  api.render(screenState, vm);
+  if (screenState === "settled" && lastState !== "settled") {
+    root.querySelector('[data-ui="lineup.replay"]')?.scrollIntoView({ behavior: "smooth", block: "start" });
+  }
+  lastState = screenState;
+}
+
+// ---------- 屏幕 intent → 调用 ----------
+function onIntent(name, payload) {
+  switch (name) {
+    case "lineup.selectHero":
+      selected = Number(payload.heroId);
+      render();
+      break;
+    case "lineup.place":
+      onCell(payload.row, payload.col);
+      break;
+    case "lineup.randomize":
+      randomLineup();
+      break;
+    case "battle.start":
+      startBattle();
+      break;
+    case "battle.claim":
+      claim();
+      break;
+    case "profile.reload":
+      loadProfile();
+      break;
+    case "nav.goto":
+      break; // 真实地址由 routes 注入，保留原生跳转语义
+    default:
+      setMsg(`未处理的 intent：${name}`, "bad");
+      render();
+  }
+}
+
+// ---------- 开战（幂等重试 + 刷新续取） ----------
 const PENDING_KEY = "wt.pending";
 const PENDING_TTL_MS = 15 * 60 * 1000;
 const BATTLE_DEADLINE_MS = 120 * 1000;
@@ -239,11 +300,12 @@ async function startBattle() {
 }
 
 async function runBattle(requestId, body, resumed) {
-  setBusy(true);
-  savePending(requestId, body);
-  msg(resumed
+  state.busy = true;
+  setMsg(resumed
     ? "正在取回上一场战斗的结果…"
     : "开战中：播种 → battle_orch → battle-service（约 10~30 秒）…");
+  render();
+  savePending(requestId, body);
   const startedAt = Date.now();
   const deadline = startedAt + BATTLE_DEADLINE_MS;
 
@@ -258,8 +320,9 @@ async function runBattle(requestId, body, resumed) {
       const data = await res.json();
       if (res.ok && data.ok) {
         clearPending();
-        showResult(data);
-        setBusy(false);
+        applyReport(data);
+        state.busy = false;
+        render();
         return;
       }
       const text = data.error || `HTTP ${res.status}`;
@@ -269,94 +332,67 @@ async function runBattle(requestId, body, resumed) {
       } else {
         const battle = data.battle_id ? `battle ${data.battle_id} · ` : "";
         const waited = Math.round((Date.now() - startedAt) / 1000);
-        msg(`${battle}结算中… 已等待 ${waited}s`);
+        setMsg(`${battle}结算中… 已等待 ${waited}s`);
+        render();
       }
-    } catch (err) {
+    } catch {
       // 网络抖动/网关重启：同一个 request_id 重试是幂等的。
       const waited = Math.round((Date.now() - startedAt) / 1000);
-      msg(`连接中断，重试中… 已等待 ${waited}s`);
+      setMsg(`连接中断，重试中… 已等待 ${waited}s`);
+      render();
     }
     if (fatal !== null) {
       clearPending();
-      setBusy(false);
-      msg(`开战失败：${fatal}`, true);
+      state.busy = false;
+      setMsg(`开战失败：${fatal}`, "bad");
+      render();
       return;
     }
     await sleep(4000);
   }
 
-  setBusy(false);
-  msg("战斗仍未返回结果；刷新页面会用同一 request_id 继续取回。", true);
+  state.busy = false;
+  setMsg("战斗仍未返回结果；刷新页面会用同一 request_id 继续取回。", "bad");
+  render();
 }
 
-function showResult(data) {
-  current = data;
-  claimed = !!data.claimed;
+function applyReport(data) {
   const report = data.report || {};
-  const reward = data.reward || {};
-  const win = report.winnerCamp === 0;
-  const draw = report.winnerCamp !== 0 && report.winnerCamp !== 1;
-  const verdict = document.getElementById("verdict");
-  verdict.textContent = draw ? "平局" : win ? "胜 利" : "败 北";
-  verdict.className = "verdict " + (draw ? "draw" : win ? "win" : "lose");
-  document.getElementById("battle").textContent = `battle ${data.battleId}`;
-  document.getElementById("frames").textContent = report.frames ?? "—";
-  document.getElementById("units").textContent = report.units ?? "—";
-  document.getElementById("alive").textContent = report.alive ?? "—";
-  document.getElementById("reward").textContent = `${reward.gold ?? "—"} 金 / ${reward.exp ?? "—"} 经验`;
-  resultEl.hidden = false;
-
-  claimBtn.disabled = claimed;
-  claimBtn.textContent = claimed ? "已领取" : "领取奖励";
-  claimMsgEl.textContent = claimed ? "本场奖励已入账（幂等）。" : "";
-  claimMsgEl.className = "msg";
-
-  if (data.profile) renderProfile(data.profile);
-  msg("");
-  if (data.replay_error) {
-    msg(`战报已出，但回放装载失败：${data.replay_error}`, true);
-    return;
-  }
-  stageSub.textContent = `battle3d · ${data.skrp || "SKRP2"}`;
-  stageEl.src = `/art/experiments/battle3d/index.html?battle=0&t=${Date.now()}`;
-  stageWrap.hidden = false;
-  stageWrap.scrollIntoView({ behavior: "smooth", block: "start" });
+  state.report = {
+    battleId: data.battleId,
+    frames: report.frames,
+    units: report.units,
+    alive: report.alive,
+    reward: data.reward || null,
+    winnerCamp: report.winnerCamp,
+  };
+  state.claimed = !!data.claimed;
+  state.claimMsg = data.claimed ? "本场奖励已入账（幂等）。" : "";
+  state.replayError = data.replay_error || "";
+  state.replayUrl = data.replay_error ? "" : `/art/experiments/battle3d/index.html?battle=0&t=${Date.now()}`;
+  if (data.profile) state.profile = data.profile;
+  setMsg(data.replay_error ? `战报已出，但回放装载失败：${data.replay_error}` : "", data.replay_error ? "bad" : null);
 }
 
 async function claim() {
-  if (!current || claimed) return;
-  claimBtn.disabled = true;
-  claimBtn.textContent = "领取中…";
+  if (!state.report || state.claimed) return;
   try {
     const res = await fetch("/api/claim", {
       method: "POST",
       headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ role: ROLE, battle_id: current.battleId }),
+      body: JSON.stringify({ role: ROLE, battle_id: state.report.battleId }),
     });
     const data = await res.json();
     if (!res.ok || !data.ok) throw new Error(data.error || `HTTP ${res.status}`);
-    claimed = true;
-    claimBtn.textContent = "已领取";
-    claimMsgEl.textContent = data.replayed
+    state.claimed = true;
+    state.claimMsg = data.replayed
       ? "重复领取已忽略：本场奖励此前已入账。"
       : `已入账：+${data.reward.gold} 金 / +${data.reward.exp} 经验`;
-    claimMsgEl.className = "msg";
-    if (data.profile) renderProfile(data.profile);
+    if (data.profile) state.profile = data.profile;
   } catch (err) {
-    claimBtn.disabled = false;
-    claimBtn.textContent = "领取奖励";
-    claimMsgEl.textContent = `领取失败：${err.message}`;
-    claimMsgEl.className = "msg bad";
+    state.claimMsg = `领取失败：${err.message}`;
   }
-}
-
-function renderProfile(profile) {
-  document.getElementById("role").textContent = profile.role ?? ROLE;
-  document.getElementById("gold").textContent = profile.gold ?? 0;
-  document.getElementById("exp").textContent = profile.exp ?? 0;
-  const wins = profile.wins ?? 0;
-  const battles = profile.battles ?? 0;
-  document.getElementById("record").textContent = `${wins} 胜 / ${battles} 场`;
+  render();
 }
 
 async function loadProfile() {
@@ -364,32 +400,17 @@ async function loadProfile() {
     const res = await fetch(`/api/profile?role=${ROLE}`);
     const data = await res.json();
     if (!res.ok || !data.ok) throw new Error(data.error || `HTTP ${res.status}`);
-    renderProfile(data.profile);
+    state.profile = data.profile;
+    state.profileError = "";
+    setMsg("");
   } catch (err) {
-    msg(`档案读取失败：${err.message}`, true);
+    state.profileError = String(err.message || err);
+    setMsg(`档案读取失败：${state.profileError}`, "bad");
   }
-}
-
-function randomLineup() {
-  const cells = [];
-  while (cells.length < 3) {
-    const row = Math.floor(Math.random() * ROWS);
-    const col = Math.floor(Math.random() * (PLAYER_MAX_COL + 1));
-    if (!cells.some((c) => c.row === row && c.col === col)) cells.push({ row, col });
-  }
-  placed = {
-    1: cells[0],
-    2: cells[1],
-    3: cells[2],
-  };
   render();
 }
 
-startBtn.addEventListener("click", startBattle);
-claimBtn.addEventListener("click", claim);
-randomBtn.addEventListener("click", randomLineup);
-document.getElementById("reloadProfile").addEventListener("click", loadProfile);
-
+// ---------- 启动 ----------
 render();
 loadProfile();
 const pending = loadPending();
