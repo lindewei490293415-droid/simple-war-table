@@ -38,7 +38,7 @@ function q(root, sel) {
   return el;
 }
 
-export function bind(root, { onIntent = () => {} } = {}) {
+export function bind(root, { onIntent = () => {}, routes = {} } = {}) {
   const els = {
     role: q(root, '[data-ui="lineup.profile.role"]'),
     gold: q(root, '[data-ui="lineup.profile.gold"]'),
@@ -83,8 +83,11 @@ export function bind(root, { onIntent = () => {} } = {}) {
   els.start.addEventListener("click", () => onIntent("battle.start", {}));
   els.claim.addEventListener("click", () => onIntent("battle.claim", {}));
   els.reload.addEventListener("click", () => onIntent("profile.reload", {}));
+  // routes 由宿主提供真实地址：骨架里的 #xxx 只是占位，宿主不传就保持占位。
   for (const a of root.querySelectorAll('.ui-navlink[data-ui^="lineup.nav."]')) {
-    a.addEventListener("click", () => onIntent("nav.goto", { page: a.dataset.ui.replace("lineup.nav.", "") }));
+    const page = a.dataset.ui.replace("lineup.nav.", "");
+    if (routes[page]) a.href = routes[page];
+    a.addEventListener("click", () => onIntent("nav.goto", { page }));
   }
 
   const cells = new Map(); // "row,col" -> button

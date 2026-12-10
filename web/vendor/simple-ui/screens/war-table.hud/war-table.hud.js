@@ -17,7 +17,7 @@ const STATE_VISIBLE = {
   "nav": ["loading", "ready", "staging", "pending", "settled", "error", "stale"],
   "canvas": ["loading", "ready", "staging", "pending", "settled", "error", "stale"],
   "hint": ["loading", "ready", "staging", "pending", "settled", "error", "stale"],
-  "engage": ["staging", "pending"],
+  "engage": ["staging", "pending", "settled"],
   "result": ["settled"],
   "replay": ["settled"],
   "log": ["loading", "ready", "staging", "pending", "settled", "error", "stale"],
@@ -43,7 +43,7 @@ function chipText(el, text, tone) {
   if (tone) el.classList.add(`ui-chip--${tone}`);
 }
 
-export function bind(root, { onIntent = () => {} } = {}) {
+export function bind(root, { onIntent = () => {}, routes = {} } = {}) {
   const els = {
     conn: q(root, '[data-ui="hud.status.conn"]'),
     role: q(root, '[data-ui="hud.status.role"]'),
@@ -77,9 +77,12 @@ export function bind(root, { onIntent = () => {} } = {}) {
   els.engageBtn.addEventListener("click", () => onIntent("battle.engage", { lineup: lastData?.selectedFormation ?? null }));
   els.claimBtn.addEventListener("click", () => onIntent("battle.claim", {}));
   q(root, '[data-ui="app.reload"]').addEventListener("click", () => onIntent("app.reload", {}));
-  // 导航链接保留原生跳转语义（不 preventDefault），同时派发 nav.goto 让宿主可拦截
+  // 导航链接保留原生跳转语义（不 preventDefault），同时派发 nav.goto 让宿主可拦截。
+  // routes 由宿主提供真实地址：骨架里的 #xxx 只是占位，宿主不传就保持占位。
   for (const a of root.querySelectorAll('.ui-navlink[data-ui^="nav."]')) {
-    a.addEventListener("click", () => onIntent("nav.goto", { page: a.dataset.ui.slice(4) }));
+    const page = a.dataset.ui.slice(4);
+    if (routes[page]) a.href = routes[page];
+    a.addEventListener("click", () => onIntent("nav.goto", { page }));
   }
 
   function render(state, data) {
@@ -103,8 +106,10 @@ export function bind(root, { onIntent = () => {} } = {}) {
     els.hint.textContent = data.hint ?? "";
     els.stage.textContent = data.stage?.key ?? "stage —";
 
-    // engage 区域：staging / pending 可见
-    const showEngage = state === "staging" || state === "pending";
+    // engage 区域：staging / pending / settled 可见。
+    // settled 也保留：战报出来后玩家可能还要再打同一据点（守军未清），
+    // 能不能再打由宿主给的 canEngage 决定，而不是把面板整块收掉。
+    const showEngage = state === "staging" || state === "pending" || state === "settled";
     els.engage.hidden = !showEngage;
     if (showEngage) {
       els.formations.textContent = "";
@@ -122,7 +127,8 @@ export function bind(root, { onIntent = () => {} } = {}) {
         btn.append(main, sub);
         els.formations.appendChild(btn);
       }
-      els.engageBtn.disabled = state === "pending" || !data.selectedFormation;
+      els.engageBtn.disabled =
+        state === "pending" || !data.selectedFormation || (state === "settled" && !data.canEngage);
       const msg = state === "pending" ? PENDING_MSG : data.selectedFormation ? FORMATION_SELECTED_MSG : "";
       els.engageMsg.textContent = msg;
       els.engageMsg.classList.toggle("hud-screen__msg--ok", state === "staging" && !!data.selectedFormation);
@@ -154,6 +160,8 @@ export function bind(root, { onIntent = () => {} } = {}) {
         l.textContent = label;
         const v = document.createElement("span");
         v.className = "ui-row__value";
+        // 每行一个语义锚点：测试/埋点/AI 定位都不必靠"第 N 个 div"
+        v.dataset.ui = `hud.result.${label}`;
         v.textContent = String(value ?? "—");
         row.append(l, v);
         els.stats.appendChild(row);
