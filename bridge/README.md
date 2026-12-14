@@ -108,7 +108,7 @@ BFF 本身不需要新接口：campaign_srv 打出真实 6v6 后，`.skrp` 用 `
 ## P0.5 布阵 + 结算（已完成 2026-12-02）
 
 ```powershell
-.\bin\wtbridge.exe -root . -gate 127.0.0.1:20031 -campaign 127.0.0.1:21038
+.\bin\wtbridge.exe -root . -gate 127.0.0.1:20031 -campaign 127.0.0.1:21039 -campaign-token wt-dev-token-1
 # 布阵页 http://127.0.0.1:18080/lineup.html
 ```
 
@@ -123,15 +123,22 @@ BFF 本身不需要新接口：campaign_srv 打出真实 6v6 后，`.skrp` 用 `
   `{code:"pending",battle_id}`；`pair_busy`/`world_unit_busy` 返回 409 `{code:"busy"}`，
   客户端用同一 `request_id` 重试即可（campaign 按 request_id 幂等）。
 
-**campaign 通道（dev-only）**：BFF 经 skynet 调试控制台（`-campaign`，默认
-`127.0.0.1:21038`）发 `dbgcmd :<addr> CAMPAIGN_*`，服务地址每次 `list` 解析；
-宿主机需先建隧道（容器内 21038 只监听 127.0.0.1）：
+**campaign 通道（P1.5 正式服务 API，替代 dev 控制台）**：BFF 以 grpc-go 客户端调用
+campaign 的 sngo 业务 gRPC（`-campaign`，默认 `127.0.0.1:21039`）：unary
+`/sngo.bridge.Business/Call` + 自定义 JSON codec `sno-json`；请求载荷
+`{"token","arg"}`（`arg` 与旧调试命令参数逐字节一致，响应文本也一致）。鉴权为载荷级
+共享 token（`-campaign-token`，默认读 env `CAMPAIGN_TOKEN`；须与 campaign.ini 的
+`biz_token` 一致，campaign 未配置时 fail-closed）。16 个方法与 `CAMPAIGN_*`/`ARMY_*`
+调试命令一一对应（方法面见 `docs/08-p15-campaign-api.md` §2.2）；连接惰性建立、
+自动重连，`Unavailable` 重试一次（全部命令幂等）。宿主机需先建隧道（容器内
+21039 监听 0.0.0.0）：
 
 ```powershell
-ssh -N -L 21038:127.0.0.1:21038 -p 1000 -i D:/ssh_key/id_rsa root@127.0.0.1
+ssh -N -L 21039:127.0.0.1:21039 -p 1000 -i D:/ssh_key/id_rsa root@127.0.0.1
 ```
 
-> 这是一条开发期通道（文本协议、无鉴权），P1 换成正式服务 API；不要在公网暴露 21038。
+> 21038 调试控制台保留给人工排障（`shell/debug_cmd.sh`），BFF 不再依赖它。
+> 设计与契约见 [../docs/08-p15-campaign-api.md](../docs/08-p15-campaign-api.md)。
 
 ## P1.1 军团/行军（已完成 2026-12-03）
 
@@ -145,7 +152,7 @@ ssh -N -L 21038:127.0.0.1:21038 -p 1000 -i D:/ssh_key/id_rsa root@127.0.0.1
 - 实测：sources `1004181..1004183` 从 (2000,2000) → (2200,2200)，
   events seq 8/9/10；BFF 三接口均通过。
 - 前置：campaign 的 `worldsim_rpc_addr=127.0.0.1:50061`；battle_orch 用于
-  `BattleOrchSpawn`；BFF 仍需 21038 隧道。
+  `BattleOrchSpawn`；BFF 需 21039 隧道（P1.5 biz gRPC）。
 
 ## P1.2 布阵开战（已完成 2026-12-03）
 

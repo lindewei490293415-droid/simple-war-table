@@ -16,8 +16,8 @@ import (
 // P0.5 battle API: lineup -> campaign fight -> replay fetch -> battle3d data.
 //
 // The BFF is still the browser's only entry; campaign_srv stays authoritative
-// for validation/rewards. Transport to campaign is the dev-only debug console
-// (campaign.go).
+// for validation/rewards. Transport to campaign is the P1.5 biz gRPC channel
+// (campaign.go, docs/08-p15-campaign-api.md).
 
 var requestIDPattern = regexp.MustCompile(`^[A-Za-z0-9_.-]{1,64}$`)
 

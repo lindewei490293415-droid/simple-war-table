@@ -1,39 +1,112 @@
 package main
 
 import (
-	"bufio"
+	"context"
 	"encoding/base64"
+	"encoding/json"
 	"fmt"
-	"io"
-	"net"
 	"strconv"
 	"strings"
 	"time"
+
+	"google.golang.org/grpc"
+	"google.golang.org/grpc/codes"
+	"google.golang.org/grpc/credentials/insecure"
+	"google.golang.org/grpc/encoding"
+	"google.golang.org/grpc/status"
 )
 
-// campaignClient talks to the campaign service through skynet's debug console.
+// campaignClient talks to campaign_srv's formal sngo business gRPC API
+// (P1.5, docs/08-p15-campaign-api.md; replaces the P0 debug-console client).
 //
-// P0 dev transport: the console is line based (`dbgcmd <addr> <CMD>`), one
-// command per connection, response terminated by `<CMD OK>` / `<CMD Error>`.
-// The service address is resolved from `list` per call (campaign restarts).
-// P1 replaces this with a proper service API (see docs/04-handover §6).
+// Wire contract (sngo-bridge grpcservice.go): unary /sngo.bridge.Business/Call
+// with the "sno-json" JSON codec; request {"method","payload"}, response
+// {"ok","data"}. campaign exposes 16 methods mirroring its debug commands;
+// the payload is {"token","arg"} (payload-level auth: the bridge does not
+// forward authorization metadata), and `arg` is byte-identical to the console
+// argument, so every response parser in this BFF is unchanged.
+//
+// The connection is lazy and auto-reconnects (campaign restarts are
+// tolerated); codes.Unavailable triggers one retry because every product
+// command is idempotent (request_id / battle_id / chunk), so a retry can
+// never double-apply.
 type campaignClient struct {
-	console string
-	timeout time.Duration
+	conn  *grpc.ClientConn
+	token string
 }
 
-func newCampaignClient(console string, timeout time.Duration) *campaignClient {
-	return &campaignClient{console: console, timeout: timeout}
+// bizContentSubtype selects the sno-json codec on both ends.
+const bizContentSubtype = "sno-json"
+
+// bizRequest / bizResponse mirror sngo-bridge's business envelope.
+type bizRequest struct {
+	Method  string `json:"method"`
+	Payload string `json:"payload"`
 }
 
-// Call runs one campaign debug command and returns its raw single-line output.
-// The service address is resolved per call (`list`), so a campaign restart does
-// not leave a stale address in the BFF. Transient dial failures are retried
-// once: every product command is idempotent (request_id / battle_id / chunk),
-// so a retry can never double-apply.
+type bizResponse struct {
+	Ok    bool   `json:"ok"`
+	Data  string `json:"data"`
+	Error string `json:"error"`
+}
+
+// bizJSONCodec is the minimal JSON codec registered under the sngo name.
+type bizJSONCodec struct{}
+
+func (bizJSONCodec) Marshal(v any) ([]byte, error) {
+	return json.Marshal(v)
+}
+
+func (bizJSONCodec) Unmarshal(data []byte, v any) error {
+	return json.Unmarshal(data, v)
+}
+
+func (bizJSONCodec) Name() string { return bizContentSubtype }
+
+func init() {
+	encoding.RegisterCodec(bizJSONCodec{})
+}
+
+// campaignMethods maps the legacy console command word to the biz method name.
+var campaignMethods = map[string]string{
+	"CAMPAIGN_6V6":     "CampaignSixV6",
+	"CAMPAIGN_FIGHT":   "CampaignFight",
+	"CAMPAIGN_CLAIM":   "CampaignClaim",
+	"CAMPAIGN_PROFILE": "CampaignProfile",
+	"CAMPAIGN_RESET":   "CampaignReset",
+	"CAMPAIGN_REPLAY":  "CampaignReplay",
+	"CAMPAIGN_REPORT":  "CampaignReport",
+	"CAMPAIGN_WAIT":    "CampaignWait",
+	"CAMPAIGN_STATUS":  "CampaignStatus",
+	"ARMY_ENSURE":      "ArmyEnsure",
+	"ARMY_STATE":       "ArmyState",
+	"ARMY_MARCH":       "ArmyMarch",
+	"ARMY_EVENTS":      "ArmyEvents",
+	"ARMY_ENGAGE":      "ArmyEngage",
+	"ARMY_RESET":       "ArmyReset",
+	"GARRISON_ENSURE":  "GarrisonEnsure",
+}
+
+func newCampaignClient(addr, token string) (*campaignClient, error) {
+	conn, err := grpc.NewClient(addr, grpc.WithTransportCredentials(insecure.NewCredentials()))
+	if err != nil {
+		return nil, fmt.Errorf("campaign client: %w", err)
+	}
+	return &campaignClient{conn: conn, token: token}, nil
+}
+
+// Close releases the underlying connection.
+func (c *campaignClient) Close() {
+	if c.conn != nil {
+		_ = c.conn.Close()
+	}
+}
+
+// Call runs one legacy-style campaign command ("CAMPAIGN_FIGHT 26045|...")
+// and returns the handler's response text (byte-identical to the console era).
 func (c *campaignClient) Call(cmd string, timeout time.Duration) (string, error) {
 	out, err := c.callOnce(cmd, timeout)
-	if err != nil && strings.Contains(err.Error(), "dial") {
+	if err != nil && status.Code(err) == codes.Unavailable {
 		time.Sleep(200 * time.Millisecond)
 		return c.callOnce(cmd, timeout)
 	}
@@ -41,67 +114,46 @@ func (c *campaignClient) Call(cmd string, timeout time.Duration) (string, error)
 }
 
 func (c *campaignClient) callOnce(cmd string, timeout time.Duration) (string, error) {
-	service, err := c.serviceAddr()
-	if err != nil {
-		return "", err
+	word, arg, ok := splitCommand(cmd)
+	if !ok {
+		return "", fmt.Errorf("campaign: bad command %q", cmd)
+	}
+	name, ok := campaignMethods[word]
+	if !ok {
+		return "", fmt.Errorf("campaign: unknown command %q", word)
 	}
 	if timeout <= 0 {
-		timeout = c.timeout
+		timeout = 90 * time.Second
 	}
-	return c.raw("dbgcmd "+service+" "+cmd, timeout)
-}
-
-func (c *campaignClient) serviceAddr() (string, error) {
-	out, err := c.raw("list", 5*time.Second)
+	payload, err := json.Marshal(map[string]string{"token": c.token, "arg": arg})
 	if err != nil {
 		return "", err
 	}
-	for _, line := range strings.Split(out, "\n") {
-		if strings.Contains(line, "game/service/campaign_srv.lua") {
-			return strings.Fields(line)[0], nil
-		}
+	ctx, cancel := context.WithTimeout(context.Background(), timeout)
+	defer cancel()
+	var resp bizResponse
+	err = c.conn.Invoke(ctx, "/sngo.bridge.Business/Call",
+		bizRequest{Method: name, Payload: string(payload)}, &resp,
+		grpc.CallContentSubtype(bizContentSubtype))
+	if err != nil {
+		return "", fmt.Errorf("campaign biz %s: %w", name, err)
 	}
-	return "", fmt.Errorf("campaign service not found in console list")
+	if !resp.Ok {
+		return "", fmt.Errorf("campaign biz %s: %s", name, resp.Error)
+	}
+	return resp.Data, nil
 }
 
-// raw sends one console line and returns everything before the status marker.
-func (c *campaignClient) raw(cmd string, timeout time.Duration) (string, error) {
-	conn, err := net.DialTimeout("tcp", c.console, 3*time.Second)
-	if err != nil {
-		return "", fmt.Errorf("campaign console dial: %w", err)
+// splitCommand splits "CMD arg..." on the first space.
+func splitCommand(cmd string) (string, string, bool) {
+	trimmed := strings.TrimSpace(cmd)
+	if trimmed == "" {
+		return "", "", false
 	}
-	defer conn.Close()
-	if err := conn.SetDeadline(time.Now().Add(timeout)); err != nil {
-		return "", err
+	if i := strings.IndexByte(trimmed, ' '); i >= 0 {
+		return trimmed[:i], strings.TrimSpace(trimmed[i+1:]), true
 	}
-	if _, err := io.WriteString(conn, cmd+"\n"); err != nil {
-		return "", fmt.Errorf("campaign console write: %w", err)
-	}
-	reader := bufio.NewReaderSize(conn, 64*1024)
-	var out strings.Builder
-	for {
-		line, readErr := reader.ReadString('\n')
-		text := strings.TrimRight(line, "\r\n")
-		switch {
-		case strings.HasPrefix(text, "Welcome to"):
-			// console banner
-		case text == "<CMD OK>":
-			return out.String(), nil
-		case strings.HasPrefix(text, "<CMD Error>"):
-			return "", fmt.Errorf("campaign: %s", strings.TrimSpace(text))
-		case text != "":
-			if out.Len() > 0 {
-				out.WriteString("\n")
-			}
-			out.WriteString(text)
-		}
-		if readErr != nil {
-			if readErr == io.EOF && out.Len() > 0 {
-				return "", fmt.Errorf("campaign console: missing status marker")
-			}
-			return "", fmt.Errorf("campaign console read: %w", readErr)
-		}
-	}
+	return trimmed, "", true
 }
 
 // fetchReplay reassembles `CAMPAIGN_REPLAY <bid>|<i>` chunks into one SKRP.

@@ -33,7 +33,8 @@ func main() {
 	root := flag.String("root", ".", "repository root")
 	addr := flag.String("addr", "127.0.0.1:18080", "HTTP listen address")
 	gate := flag.String("gate", "127.0.0.1:20031", "gate address for /api/login")
-	campaign := flag.String("campaign", "127.0.0.1:21038", "campaign debug console address (dev transport)")
+	campaign := flag.String("campaign", "127.0.0.1:21039", "campaign biz gRPC address (sngo /sngo.bridge.Business/Call)")
+	campaignToken := flag.String("campaign-token", os.Getenv("CAMPAIGN_TOKEN"), "campaign biz token (sent in every payload)")
 	node := flag.String("node", "node", "node executable")
 	skrp := flag.String("skrp", "", "SKRP2 file (default: battle3d testdata/go_replay_920.skrp)")
 	art := flag.String("art", "", "simple-art root (default: <root>/upstream/simple-art)")
@@ -57,7 +58,11 @@ func main() {
 		log.Fatalf("config: %v", err)
 	}
 	a.hub = newWorldHub(*gate)
-	a.campaign = newCampaignClient(*campaign, 90*time.Second)
+	campaignClient, err := newCampaignClient(*campaign, *campaignToken)
+	if err != nil {
+		log.Fatalf("campaign client: %v", err)
+	}
+	a.campaign = campaignClient
 
 	data, err := generateReplay(a.node, a.artRoot, a.skrp, a.cacheDir)
 	if err != nil {
