@@ -33,6 +33,8 @@ $SshPort = 1000
 $SshKey = "D:/ssh_key/id_rsa"
 $SshArgs = @("-n", "-i", $SshKey, "-p", "$SshPort", "-o", "StrictHostKeyChecking=accept-new", "-o", "ConnectTimeout=10")
 $Remote = "/app/simple-server"
+# Must match biz_token in deploy/config/campaign.ini (P1.5 biz gRPC payload auth).
+$CampaignToken = "wt-dev-token-1"
 $script:Started = @()
 $script:Mode = "browser"
 $script:Api = $null
@@ -147,7 +149,7 @@ function Ensure-Gate() {
 }
 
 function Start-Tunnels() {
-    foreach ($port in 20031, 20035, 21038) {
+    foreach ($port in 20031, 20035, 21039) {
         if (Test-Port "127.0.0.1" $port) {
             Write-Host "    $port tunnel already up"
             continue
@@ -196,7 +198,8 @@ function Start-Bff() {
     $bffArgs = @(
         "-root", ('"{0}"' -f $Root),
         "-gate", "127.0.0.1:20031",
-        "-campaign", "127.0.0.1:21038",
+        "-campaign", "127.0.0.1:21039",
+        "-campaign-token", $CampaignToken,
         "-node", ('"{0}"' -f $nodeExe)
     )
     $proc = Start-Process -FilePath $exe -ArgumentList $bffArgs -WorkingDirectory $Root -WindowStyle Hidden -PassThru

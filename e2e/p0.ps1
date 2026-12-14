@@ -25,6 +25,8 @@ $SshHost = "127.0.0.1"
 $SshPort = 1000
 $SshKey = "D:/ssh_key/id_rsa"
 $SshArgs = @("-n", "-i", $SshKey, "-p", "$SshPort", "-o", "StrictHostKeyChecking=accept-new", "-o", "ConnectTimeout=10")
+# Must match biz_token in deploy/config/campaign.ini (P1.5 biz gRPC payload auth).
+$CampaignToken = "wt-dev-token-1"
 $script:Started = @()
 $script:Shot = ""
 $script:Battle = 0
@@ -96,13 +98,13 @@ function Parse-Lineup([string]$Text) {
 }
 
 function Start-Tunnel() {
-    if (Test-Port "127.0.0.1" 21038) {
-        Write-Host "    21038 tunnel already up"
+    if (Test-Port "127.0.0.1" 21039) {
+        Write-Host "    21039 tunnel already up"
         return
     }
-    Step "start 21038 SSH tunnel"
+    Step "start 21039 SSH tunnel (campaign biz gRPC)"
     $tunnelArgs = @(
-        "-N", "-L", "21038:127.0.0.1:21038",
+        "-N", "-L", "21039:127.0.0.1:21039",
         "-p", "$SshPort", "-i", $SshKey,
         "-o", "StrictHostKeyChecking=accept-new",
         "-o", "ExitOnForwardFailure=yes",
@@ -110,7 +112,7 @@ function Start-Tunnel() {
     )
     $proc = Start-Process -FilePath "ssh" -ArgumentList $tunnelArgs -WindowStyle Hidden -PassThru
     $script:Started += $proc
-    Wait-Port "127.0.0.1" 21038 "campaign console tunnel"
+    Wait-Port "127.0.0.1" 21039 "campaign biz gRPC tunnel"
 }
 
 function Start-Bff() {
@@ -133,7 +135,8 @@ function Start-Bff() {
     $proc = Start-Process -FilePath $exe -ArgumentList @(
         "-root", $Root,
         "-gate", "127.0.0.1:20031",
-        "-campaign", "127.0.0.1:21038"
+        "-campaign", "127.0.0.1:21039",
+        "-campaign-token", $CampaignToken
     ) -WorkingDirectory $Root -WindowStyle Hidden -PassThru
     $script:Started += $proc
     for ($i = 0; $i -lt $TimeoutSec * 2; $i++) {
