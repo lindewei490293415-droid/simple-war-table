@@ -116,13 +116,22 @@
    - `table_check.mjs` 新增 `--json-out`（机器可读摘要）与 `--log`（UTF-8 日志，
      规避 WinPS 5.1 管道偶发乱码），失败时打印 `replay_error`/`claimMsg`/`lastError`；
    - `table.js` 把 `replay_error` 记进 `state.replayError` 供 e2e 断言。
+16. P1.5 BFF↔campaign 正式服务 API 跑通（2026-12-14，偿还 D16）：
+   - campaign `StartBizGrpc`：sngo 业务 gRPC（`grpc_port=21039` + `biz_token` 载荷级
+     鉴权 fail-closed），16 方法与调试命令 1:1（`CampaignFight/ArmyEngage/...`），
+     响应文本与控制台逐字节一致；框架零改动（ServiceApp 已内置 `HandleGrpcBizPush`）；
+   - BFF `campaign.go` 重写为 grpc-go 客户端（`sno-json` codec，`Call(cmd,timeout)`
+     签名不变 → 调用点零改动；`Unavailable` 重试一次）；`-campaign-token` 新增；
+     控制台客户端删除；grpc 钉 `v1.67.1`（对齐 simple-battle-go，go 1.22 不动）；
+   - e2e/deploy：隧道 21038→21039，`campaign.ini` 增 `grpc_port/biz_token`；
+   - 判据与实测见 `docs/08-p15-campaign-api.md` §4。
 
 ## 2. 当前状态
 
 | 项 | 状态 |
 |---|---|
 | 运行代码 | **P0.1~P0.6 完整回路**（campaign/布阵/结算/e2e + world 流 + battle3d） |
-| P1 | **路线 2**（worldsim 权威）；P1.0~P1.4 已完成（接线/行军/6v6/战争桌/一键 e2e）；下一步 P1.5（正式服务 API 偿还 dev 控制台） |
+| P1 | **路线 2**（worldsim 权威）；P1.0~P1.4 已完成（接线/行军/6v6/战争桌/一键 e2e）；**P1.5 已完成**（BFF↔campaign 正式服务 API，偿还 D16，见 docs/08） |
 | 设计/交接文档 | 完成（本目录 + `07-p1-wartable.md`） |
 | 上游 submodule | 已钉（见 `versions.json` / `git submodule status`） |
 | overlay 构建脚本 | 已实现 `build.ps1`（全量 212 Lua；tslua `7.1.0+da9ae99`） |
@@ -179,15 +188,16 @@
 - Docker Desktop + 容器 `gsvip`（Exited 不是坏了，`docker start gsvip`）。
 - Node 18+（建议 24）、Go 1.22+、PowerShell 5.1、OpenSSH。
 - tslua 工具链：`upstream/simple-server/toolchains/` 不入库；本机用
-  `F:\workspace\github\simple-server\toolchains\tslua\tslua-go.exe`（`7.1.0+da9ae99`）。
+  `F:\workspace_github\simple-server\toolchains\tslua\tslua-go.exe`（`7.1.0+da9ae99`）。
   `build.ps1` 自动探测，也可用 `-Toolchain` / `TSLUA_GO` 指定。
 - 端口（参考）：gate 20031、stream 20035、battle 50051/ops 50052、
   worldsim 50060（line）/50061（RPC）、gateway 20035（stream）/50062（ctrl；
-  P0.4 无登录链路用 50063）、battle_orch 20037/21037、campaign 21038、
+  P0.4 无登录链路用 50063）、battle_orch 20037/21037、campaign 21038（调试控制台，
+  人工排障）/21039（P1.5 biz gRPC）、
   BFF 18080（dev；8080 被 IDE 占用）。
 - **P1 栈拓扑**：Lua/Go 服务全在容器 `gsvip`（worldsim 与 gateway 同容器，共享
   `/app/simple-server/p1/world.live.json`）；宿主机只跑 BFF + 三条 SSH 隧道
-  （20031 / 20035 / 21038）。worldsim→gateway 的 `--world-data --world-reload 1s`
+  （20031 / 20035 / **21039**）。worldsim→gateway 的 `--world-data --world-reload 1s`
   是 P1 的世界流来源。
 - 数据库：Mongo/Redis/etcd 按上游 `config/*.ini`；演示可复用现有实例。
 - 容器：`/app/simple-server` 是运行时底座；`logic/lua/game` 初始不存在，由 `deploy/dev.ps1` 同步。
@@ -295,7 +305,7 @@ powershell -NoProfile -File e2e\p0.ps1 -KeepServices     # 保留脚本起 BFF/�
 | 慢战斗 | 6v6 战报可能 >20s（216 帧实测 ~22s），同步等待时 BFF 串行处理开战 | `campaign_result_wait=60` + 同 `request_id` 重试/刷新续取；P1 改异步通知 |
 | dev 凭据入库 | `deploy/config/campaign.ini` 含私服 Mongo 账号（dev 集群） | 公开仓库/正式环境前改为独立库或凭据注入，不复用生产账号 |
 | battle3d 只离线 | P0.3 已用 BFF 动态数据文件绕过；无实时/追加 API | 实时注入留 P2（D10/D15） |
-| BFF↔campaign 通道 | P0 走 skynet 调试控制台（文本、无鉴权、需 21038 隧道） | 仅 dev；P1 换正式服务 API，公网不要暴露 21038 |
+| BFF↔campaign 通道 | **已解决（P1.5，2026-12-14）**：sngo 业务 gRPC 21039 + 载荷级 token（`biz_token`），fail-closed；BFF 控制台客户端已删除 | docs/08-p15-campaign-api.md；21039 不要在公网暴露 |
 | 发奖幂等 | 以 `campaign_profiles.claims[battleId]` 为键；单 campaign 实例 | 多实例前改成 `FindOneAndUpdate` 原子发奖 |
 | 档案增长 | `requests/claims` 无上限（每场一条） | P3 滚动归档；P0 量级无影响 |
 | gate 在容器 | 20031 未映射到宿主机 | 本地 SSH 隧道（见 §5 / `bridge/README.md`） |
@@ -331,7 +341,7 @@ git submodule update --init --recursive    # 含 simple-server 的 protocols/sky
 node -v && go version
 docker ps | grep gsvip || docker start gsvip
 curl -s http://127.0.0.1:18080/api/health    # BFF（P0.2~P0.5，可选）
-curl -s "http://127.0.0.1:18080/api/profile?role=26045"   # campaign 通道（需 -campaign + 21038 隧道）
+curl -s "http://127.0.0.1:18080/api/profile?role=26045"   # campaign 通道（需 -campaign + 21039 隧道 + -campaign-token）
 powershell -NoProfile -File e2e\p0.ps1 -SkipBrowser        # 一键回路（P0.6）
 ```
 

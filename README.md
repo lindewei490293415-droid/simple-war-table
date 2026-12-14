@@ -104,9 +104,9 @@ cd ..
 # P0.4：播真实 6v6 战斗录像（先按 docs/04 §5 用 CAMPAIGN_6V6 打一场）
 .\bin\wtbridge.exe -root . -gate 127.0.0.1:20031 -skrp build/replay/900027.skrp
 
-# P0.5：布阵 → 开战 → 播放 → 领奖（先建 21038 隧道，见 docs/04 §5）
-ssh -N -L 21038:127.0.0.1:21038 -p 1000 -i D:/ssh_key/id_rsa root@127.0.0.1
-.\bin\wtbridge.exe -root . -gate 127.0.0.1:20031 -campaign 127.0.0.1:21038
+# P0.5：布阵 → 开战 → 播放 → 领奖（先建 21039 隧道，见 docs/04 §5）
+ssh -N -L 21039:127.0.0.1:21039 -p 1000 -i D:/ssh_key/id_rsa root@127.0.0.1
+.\bin\wtbridge.exe -root . -gate 127.0.0.1:20031 -campaign 127.0.0.1:21039 -campaign-token wt-dev-token-1
 # 布阵页: http://127.0.0.1:18080/lineup.html
 ```
 
@@ -143,7 +143,7 @@ curl -X POST http://127.0.0.1:18080/api/engage -H "Content-Type: application/jso
 P1.3 战争桌（`web/table.html`：点军团 → 点地行军 → 到达出布阵面板 → 开战 → 领奖）：
 
 ```powershell
-# 前置：容器内 gate（launcher/gate）+ 隧道 20031/20035/21038 + BFF
+# 前置：容器内 gate（launcher/gate）+ 隧道 20031/20035/21039 + BFF
 node e2e/table_check.mjs --stage-x 2600 --stage-y 2000 --screenshot build/e2e/table.png
 # 实测：[WT-TABLE] PASS（15 实体分类、engage 900050 胜/173 帧、console 零错误）
 ```

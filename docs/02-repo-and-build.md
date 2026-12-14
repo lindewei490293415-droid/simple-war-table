@@ -108,8 +108,8 @@ powershell -NoProfile -File deploy\dev.ps1 -Action all
 
 **P0.5 已实现（布阵/结算）**：`POST /api/battle/start`（role + request_id + 3 格阵型）→
 campaign `CAMPAIGN_FIGHT`（播种/开战/等战报）→ 分块取回 `.skrp` → 转码热切换；
-`POST /api/claim`（按 battle 幂等）；`GET /api/profile`。campaign 通道是 dev 期调试控制台
-（`-campaign` + 21038 隧道），P1 换成正式服务 API。
+`POST /api/claim`（按 battle 幂等）；`GET /api/profile`。campaign 通道自 P1.5 起是
+正式服务 API（biz gRPC 21039 + 载荷级 token，见 docs/08-p15-campaign-api.md）。
 
 - **登录/会话**：`POST /api/login` → gate `Login` → roleId + stream token。
 - **世界流**：`GET /api/world/stream`（WS）→ gateway `world` 流（AOI/续传/通知）。

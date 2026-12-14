@@ -82,7 +82,8 @@ BFF → 尾随 `.skrp` / 或 gateway `battle:<id>` → 浏览器 → battle3d
 → 浏览器 POST /api/claim → CAMPAIGN_CLAIM（claims[battleId] 幂等）→ campaign_profiles
 ```
 
-> P0 dev 通道：BFF 经 skynet 调试控制台（21038）发 `CAMPAIGN_*`；P1 换正式服务 API。
+> P0 dev 通道已由 P1.5 正式服务 API 替代：BFF 经 sngo 业务 gRPC（21039）发
+> `Campaign*/Army*/Garrison*`，载荷级 token 鉴权（docs/08-p15-campaign-api.md）。
 > 阵型只影响 battle 的 gx/gy，世界坐标保持军队锚点，避免 worldsim spawn 幂等冲突。
 
 ## 4. 现有资产（可直接用）

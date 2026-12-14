@@ -25,7 +25,7 @@
 浏览器（web/ 3D 战争桌）
   │ JSON：GET /api/army · POST /api/march · POST /api/engage
   ▼
-BFF（bridge/）── 调试控制台（dev，21038）──► campaign_srv（game/）
+BFF（bridge/）── biz gRPC 21039（P1.5 正式 API）──► campaign_srv（game/）
                                                 ├─ WorldSimMove / WorldSimEvents ──► worldsim:50061
                                                 ├─ BattleOrchSpawn / Deploy / Start ─► battle_orch
                                                 └─ Mongo：campaign_profiles / world_units / battle_reports
@@ -115,8 +115,8 @@ worldsim ── --out world.live.json ──► gateway --world-data --world-rel
 > `ARMY_ENSURE` 只在军团首次创建时投影（之后行军会改变位置，重发 home 载荷会撞
 > worldsim `request_conflict`）；守军 `defeated=true` 或在战斗中时跳过重投影。
 
-> `ARMY_*` 与 `CAMPAIGN_*` 共用 21038 调试控制台；P1 继续 dev-only，
-> 正式服务 API 留 P1.5/P2（D16 的偿还项）。
+> `ARMY_*` 与 `CAMPAIGN_*` 的正式通道是 P1.5 biz gRPC（docs/08-p15-campaign-api.md）；
+> 21038 调试控制台保留为人工排障入口。
 
 ## 7. 时序
 
@@ -204,7 +204,7 @@ powershell -NoProfile -File e2e\p1.ps1 -Rebuild        # 先重编 overlay/二�
 ```
 
 > 脚本自动补齐：容器 → campaign → worldsim/gateway/battle-service/battle_orch
-> （缺哪个补哪个）→ 20031/20035/21038 隧道 → BFF；随后 `ARMY_RESET` 清掉
+> （缺哪个补哪个）→ 20031/20035/21039 隧道 → BFF；随后 `ARMY_RESET` 清掉
 > 军团/据点记账（不重启 worldsim，可反复跑）→ 战争桌浏览器检查 → `[WT-P1] PASS`。
 > 自带起停的隧道/BFF 在退出时停掉（`-KeepServices` 保留）。
 
@@ -240,8 +240,8 @@ gateway \
 ```powershell
 ssh -N -L 20031:127.0.0.1:20031 -p 1000 -i D:/ssh_key/id_rsa root@127.0.0.1
 ssh -N -L 20035:127.0.0.1:20035 -p 1000 -i D:/ssh_key/id_rsa root@127.0.0.1
-ssh -N -L 21038:127.0.0.1:21038 -p 1000 -i D:/ssh_key/id_rsa root@127.0.0.1
-.\bin\wtbridge.exe -root . -gate 127.0.0.1:20031 -campaign 127.0.0.1:21038
+ssh -N -L 21039:127.0.0.1:21039 -p 1000 -i D:/ssh_key/id_rsa root@127.0.0.1
+.\bin\wtbridge.exe -root . -gate 127.0.0.1:20031 -campaign 127.0.0.1:21039 -campaign-token wt-dev-token-1
 ```
 
 ## 9. 验收判据
@@ -287,7 +287,8 @@ ssh -N -L 21038:127.0.0.1:21038 -p 1000 -i D:/ssh_key/id_rsa root@127.0.0.1
 - **快照延迟**：worldsim `--out` 默认 1s 级，行军视觉有约 1s 滞后；P1 可接受，P2 换实时尾部。
 - **守军残留**：P1 不删单位，`defeated` 只影响 campaign 逻辑；前端要隐藏/灰化。
 - **多玩家**：守军 source 共享、`world_units` 单 world；P1 明确单玩家。
-- **dev 通道**：BFF→campaign 仍是 21038 调试控制台；正式 API 是 P1.5/P2 的偿还项。
+- **dev 通道**：已由 P1.5 正式 API 替代（biz gRPC 21039 + 载荷级 token，
+  docs/08-p15-campaign-api.md）；21038 调试控制台仅供人工排障。
 - **客户端索引**：world 流的 client index 与 source 不同；前端不要用 source 画单位，
   用 `/api/army.pos` 画自己的军团。
 

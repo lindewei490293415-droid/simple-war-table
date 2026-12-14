@@ -124,7 +124,9 @@
 - **代价**：文本协议、无鉴权、需 21038 SSH 隧道；只用于 dev。
 - **替代**：campaign 自建 HTTP/JSON 监听（自写解析，风险高）；BFF 进容器（要同步 59 MB
   美术资产 + 容器无 Node）；Mongo 当请求总线（延迟/竞争）。
-- **状态**：accepted（2026-12-02，dev）；P1 换正式服务 API 后删除。
+- **状态**：superseded（2026-12-14，P1.5 已落地正式服务 API——sngo 业务 gRPC
+  `/sngo.bridge.Business/Call` + 载荷级 token，见 `docs/08-p15-campaign-api.md`；
+  BFF 的控制台客户端已删除，21038 调试控制台仅保留人工排障用途）。
 
 ## D17 · 阵型只改 gx/gy，不动世界坐标
 
