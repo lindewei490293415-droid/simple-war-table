@@ -12,6 +12,7 @@
 // delta 契约：op 0=update（按 mask 位合并）/1=enter（全量）/2=leave；keyframe 全量重建。
 import * as THREE from "three";
 import { bind } from "/vendor/simple-ui/screens/war-table.hud/war-table.hud.js";
+import { createIntentBus } from "/vendor/simple-ui/runtime/intents.js";
 
 const SCREEN_BASE = "/vendor/simple-ui/screens/war-table.hud";
 const ROUTES = { lineup: "/lineup.html", battle: "/index.html", world: "/world.html" };
@@ -535,34 +536,92 @@ function startPolling() {
   }, 5200);
 }
 
-// ---------- 行军 / 开战 / 领奖 ----------
-async function orderMarch(x, y) {
-  const a = state.army;
-  if (!a) return;
-  if (a.status === "marching") {
-    log("军团已在行军中。");
-    return;
-  }
-  if (a.status === "battle") {
-    log("军团在战斗中，等待结算。");
-    return;
-  }
-  const requestId = "m-" + Date.now();
-  try {
-    const data = await api_("POST", "/api/march", {
-      role: ROLE_DEFAULT,
-      request_id: requestId,
-      to: { x: x, y: y },
-    });
-    state.army = data.army;
-    state.marching = true;
-    state.marchDone = false;
-    log(`行军受理 ${requestId} → (${x},${y}) eta=${data.eta_ms}ms`);
+// ---------- intent bus：行军 / 开战 / 领奖 ----------
+// 控制流（busy 串行 / 幂等键 / 错误回调）在 vendor 的 runtime/intents.js；
+// 这里只描述"一次调用怎么发、结果怎么落到领域状态"。
+const bus = createIntentBus({
+  commands: {
+    "army.march": {
+      idempotent: { prefix: "m-" },
+      guard: () => {
+        const a = state.army;
+        if (!a) return false;
+        if (a.status === "marching") {
+          log("军团已在行军中。");
+          return false;
+        }
+        if (a.status === "battle") {
+          log("军团在战斗中，等待结算。");
+          return false;
+        }
+        return true;
+      },
+      attempt: async ({ payload }) => {
+        const data = await api_("POST", "/api/march", {
+          role: ROLE_DEFAULT,
+          request_id: payload.request_id,
+          to: payload.to,
+        });
+        state.army = data.army;
+        state.marching = true;
+        state.marchDone = false;
+        log(`行军受理 ${payload.request_id} → (${payload.to.x},${payload.to.y}) eta=${data.eta_ms}ms`);
+        render();
+        return { done: true, result: data };
+      },
+    },
+    "battle.engage": {
+      idempotent: { prefix: "e-" },
+      guard: () => !!lineup && !!nearestGarrison(),
+      attempt: async ({ payload }) => {
+        state.replayError = "";
+        const near = nearestGarrison();
+        const data = await api_("POST", "/api/engage", {
+          role: ROLE_DEFAULT,
+          request_id: payload.request_id,
+          stage: parseInt(near.key, 10),
+          lineup: parseLineupText(lineup),
+        });
+        state.engagedBattle = data.battleId;
+        applyReport(data);
+        loadArmy(false).catch(() => {});
+        return { done: true, result: data };
+      },
+    },
+    "battle.claim": {
+      guard: () => !!state.engagedBattle && !state.claimed,
+      attempt: async () => {
+        const data = await api_("POST", "/api/claim", {
+          role: ROLE_DEFAULT,
+          battle_id: state.engagedBattle,
+        });
+        state.claimed = true;
+        state.resultMsg = data.replayed
+          ? "重复领取已忽略（幂等）。"
+          : `已入账 +${data.reward?.gold ?? 0} 金 / +${data.reward?.exp ?? 0} 经验`;
+        if (data.profile) state.profile = data.profile;
+        loadArmy(false).catch(() => {});
+        return { done: true, result: data };
+      },
+    },
+  },
+  onBusy: (name, isBusyNow) => {
+    if (name === "battle.engage") state.engaging = isBusyNow;
     render();
-  } catch (err) {
-    state.lastError = String(err);
-    log("march failed: " + err);
-  }
+  },
+  onError: (name, err) => {
+    if (name === "battle.claim") {
+      state.resultMsg = "领取失败：" + err.message;
+    } else {
+      state.lastError = String(err);
+      log((name === "army.march" ? "march failed: " : "开战失败：") + err.message);
+    }
+    render();
+  },
+});
+
+async function orderMarch(x, y) {
+  await bus.dispatch("army.march", { to: { x, y } });
 }
 
 function parseLineupText(text) {
@@ -573,30 +632,7 @@ function parseLineupText(text) {
 }
 
 async function engage() {
-  if (!lineup) return;
-  const near = nearestGarrison();
-  if (!near) return;
-  const requestId = "e-" + Date.now();
-  state.engaging = true;
-  state.replayError = "";
-  render();
-  try {
-    const data = await api_("POST", "/api/engage", {
-      role: ROLE_DEFAULT,
-      request_id: requestId,
-      stage: parseInt(near.key, 10),
-      lineup: parseLineupText(lineup),
-    });
-    state.engagedBattle = data.battleId;
-    applyReport(data);
-    loadArmy(false).catch(() => {});
-  } catch (err) {
-    state.lastError = String(err);
-    log("开战失败：" + err);
-  } finally {
-    state.engaging = false;
-    render();
-  }
+  await bus.dispatch("battle.engage");
 }
 
 function applyReport(data) {
@@ -618,23 +654,7 @@ function applyReport(data) {
 }
 
 async function claim() {
-  if (!state.engagedBattle || state.claimed) return;
-  try {
-    const data = await api_("POST", "/api/claim", {
-      role: ROLE_DEFAULT,
-      battle_id: state.engagedBattle,
-    });
-    state.claimed = true;
-    state.resultMsg = data.replayed
-      ? "重复领取已忽略（幂等）。"
-      : `已入账 +${data.reward?.gold ?? 0} 金 / +${data.reward?.exp ?? 0} 经验`;
-    if (data.profile) state.profile = data.profile;
-    loadArmy(false).catch(() => {});
-  } catch (err) {
-    state.resultMsg = "领取失败：" + err;
-    state.lastError = String(err);
-  }
-  render();
+  await bus.dispatch("battle.claim");
 }
 
 // ---------- world 流 ----------

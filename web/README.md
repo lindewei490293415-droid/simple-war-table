@@ -69,8 +69,17 @@
 - 验收：`node e2e/table_check.mjs` → `[WT-TABLE] PASS`（实测 900050 胜/173 帧、
   console 零错误、截图 `build/e2e/table.png`）。
 
+## 宿主适配器与 intent bus（2026-12-14）
+
+`table.js` / `lineup.js` 的命令类 intent（march / engage / start / claim）改走
+`/vendor/simple-ui/runtime/intents.js` 的 `createIntentBus`：busy 串行、幂等键注入
+（`request_id` 跨重试与刷新续取稳定）、可配置重试、`wt.pending` 刷新续取、guard，
+全部由 bus 统一控制；两个页面各自手写的 pending/retry/localStorage 代码已删除。
+一次调用怎么发（路径/字段/错误语义）仍在各页的 `attempt` 里；行为与之前一致
+（`e2e/p1.ps1` 回归验证）。
+
 ## 下一步
 
-1. P1.4：`e2e/p1.ps1` 一键回路。
-2. 战争桌增强：拖放/英雄池、多套阵容、城市点击详情、镜头跟随军团。
+1. 战争桌增强：拖放/英雄池、多套阵容、城市点击详情、镜头跟随军团。
+2. P1.5：BFF→campaign 换正式服务 API（偿还 21038 调试控制台）。
 3. P2：battle3d 实时注入/镜头过渡。

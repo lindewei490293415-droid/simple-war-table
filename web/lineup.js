@@ -7,6 +7,7 @@
 //   布阵屏的骨架、样式、渲染器都来自 vendor/simple-ui（simple-ui 的 war-table.lineup 屏幕），
 //   本文件不手写任何界面 DOM。
 import { bind } from "/vendor/simple-ui/screens/war-table.lineup/war-table.lineup.js";
+import { createIntentBus } from "/vendor/simple-ui/runtime/intents.js";
 
 const SCREEN_BASE = "/vendor/simple-ui/screens/war-table.lineup";
 const ROUTES = { replay: "/", world: "/world.html" };
@@ -234,43 +235,93 @@ function onIntent(name, payload) {
   }
 }
 
-// ---------- 开战（幂等重试 + 刷新续取） ----------
-const PENDING_KEY = "wt.pending";
+// ---------- intent bus：开战（幂等重试 + 刷新续取）/ 领奖 ----------
 const PENDING_TTL_MS = 15 * 60 * 1000;
 const BATTLE_DEADLINE_MS = 120 * 1000;
+const waited = (ms) => `已等待 ${Math.round(ms / 1000)}s`;
 
-function sleep(ms) {
-  return new Promise((resolve) => setTimeout(resolve, ms));
-}
-
-function savePending(requestId, body) {
-  try {
-    localStorage.setItem(PENDING_KEY, JSON.stringify({ requestId, body, at: Date.now() }));
-  } catch {
-    /* private mode */
-  }
-}
-
-function loadPending() {
-  try {
-    const raw = localStorage.getItem(PENDING_KEY);
-    if (!raw) return null;
-    const value = JSON.parse(raw);
-    if (!value || !value.requestId || !value.body) return null;
-    if (Date.now() - Number(value.at || 0) > PENDING_TTL_MS) return null;
-    return value;
-  } catch {
-    return null;
-  }
-}
-
-function clearPending() {
-  try {
-    localStorage.removeItem(PENDING_KEY);
-  } catch {
-    /* ignore */
-  }
-}
+// 控制流（串行 / 幂等键 / 重试 / 持久化续取）在 vendor 的 runtime/intents.js；
+// 这里只描述"一次调用怎么发、结果怎么落到领域状态"。
+const bus = createIntentBus({
+  commands: {
+    "battle.start": {
+      idempotent: { prefix: "web-" },
+      guard: () => allPlaced(),
+      persist: { key: "wt.pending", ttlMs: PENDING_TTL_MS },
+      deadlineMs: BATTLE_DEADLINE_MS,
+      intervalMs: 4000,
+      // 刷新续取：先恢复布阵与文案，再沿用同一 request_id 继续等结果
+      onResume: ({ payload }) => {
+        applyLineup(payload.lineup);
+        setMsg("正在取回上一场战斗的结果…");
+        render();
+      },
+      onProgress: ({ note }) => {
+        setMsg(note);
+        render();
+      },
+      attempt: async ({ payload, elapsedMs, attempt: nth, resumed }) => {
+        if (nth === 1 && !resumed) {
+          setMsg("开战中：播种 → battle_orch → battle-service（约 10~30 秒）…");
+          render();
+        }
+        let res, data;
+        try {
+          res = await fetch("/api/battle/start", {
+            method: "POST",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify(payload),
+          });
+          data = await res.json();
+        } catch {
+          // 网络抖动/网关重启：同一 request_id 重试是幂等的
+          return { retry: true, note: `连接中断，重试中… ${waited(elapsedMs)}` };
+        }
+        if (res.ok && data.ok) {
+          applyReport(data);
+          return { done: true, result: data };
+        }
+        const text = data.error || `HTTP ${res.status}`;
+        const retryable = res.status === 504 || data.code === "pending" || data.code === "busy";
+        if (!retryable) return { fatal: text };
+        const battle = data.battle_id ? `battle ${data.battle_id} · ` : "";
+        return { retry: true, note: `${battle}结算中… ${waited(elapsedMs)}` };
+      },
+    },
+    "battle.claim": {
+      guard: () => !!state.report && !state.claimed,
+      attempt: async () => {
+        const res = await fetch("/api/claim", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ role: ROLE, battle_id: state.report.battleId }),
+        });
+        const data = await res.json();
+        if (!res.ok || !data.ok) return { fatal: data.error || `HTTP ${res.status}` };
+        state.claimed = true;
+        state.claimMsg = data.replayed
+          ? "重复领取已忽略：本场奖励此前已入账。"
+          : `已入账：+${data.reward.gold} 金 / +${data.reward.exp} 经验`;
+        if (data.profile) state.profile = data.profile;
+        return { done: true, result: data };
+      },
+    },
+  },
+  onBusy: (_name, isBusyNow) => {
+    state.busy = isBusyNow;
+    render();
+  },
+  onError: (name, err) => {
+    if (name === "battle.claim") {
+      state.claimMsg = `领取失败：${err.message}`;
+    } else if (err.timeout) {
+      setMsg("战斗仍未返回结果；刷新页面会用同一 request_id 继续取回。", "bad");
+    } else {
+      setMsg(`开战失败：${err.message}`, "bad");
+    }
+    render();
+  },
+});
 
 function applyLineup(lineup) {
   if (!Array.isArray(lineup) || lineup.length !== 3) return;
@@ -285,75 +336,10 @@ function applyLineup(lineup) {
 }
 
 async function startBattle() {
-  if (!allPlaced()) return;
-  const requestId = `web-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 8)}`;
-  const body = {
+  await bus.dispatch("battle.start", {
     role: ROLE,
-    request_id: requestId,
-    lineup: [1, 2, 3].map((id) => ({
-      unit_id: id,
-      row: placed[id].row,
-      col: placed[id].col,
-    })),
-  };
-  await runBattle(requestId, body, false);
-}
-
-async function runBattle(requestId, body, resumed) {
-  state.busy = true;
-  setMsg(resumed
-    ? "正在取回上一场战斗的结果…"
-    : "开战中：播种 → battle_orch → battle-service（约 10~30 秒）…");
-  render();
-  savePending(requestId, body);
-  const startedAt = Date.now();
-  const deadline = startedAt + BATTLE_DEADLINE_MS;
-
-  while (Date.now() < deadline) {
-    let fatal = null;
-    try {
-      const res = await fetch("/api/battle/start", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify(body),
-      });
-      const data = await res.json();
-      if (res.ok && data.ok) {
-        clearPending();
-        applyReport(data);
-        state.busy = false;
-        render();
-        return;
-      }
-      const text = data.error || `HTTP ${res.status}`;
-      const retryable = res.status === 504 || data.code === "pending" || data.code === "busy";
-      if (!retryable) {
-        fatal = text;
-      } else {
-        const battle = data.battle_id ? `battle ${data.battle_id} · ` : "";
-        const waited = Math.round((Date.now() - startedAt) / 1000);
-        setMsg(`${battle}结算中… 已等待 ${waited}s`);
-        render();
-      }
-    } catch {
-      // 网络抖动/网关重启：同一个 request_id 重试是幂等的。
-      const waited = Math.round((Date.now() - startedAt) / 1000);
-      setMsg(`连接中断，重试中… 已等待 ${waited}s`);
-      render();
-    }
-    if (fatal !== null) {
-      clearPending();
-      state.busy = false;
-      setMsg(`开战失败：${fatal}`, "bad");
-      render();
-      return;
-    }
-    await sleep(4000);
-  }
-
-  state.busy = false;
-  setMsg("战斗仍未返回结果；刷新页面会用同一 request_id 继续取回。", "bad");
-  render();
+    lineup: [1, 2, 3].map((id) => ({ unit_id: id, row: placed[id].row, col: placed[id].col })),
+  });
 }
 
 function applyReport(data) {
@@ -375,24 +361,7 @@ function applyReport(data) {
 }
 
 async function claim() {
-  if (!state.report || state.claimed) return;
-  try {
-    const res = await fetch("/api/claim", {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ role: ROLE, battle_id: state.report.battleId }),
-    });
-    const data = await res.json();
-    if (!res.ok || !data.ok) throw new Error(data.error || `HTTP ${res.status}`);
-    state.claimed = true;
-    state.claimMsg = data.replayed
-      ? "重复领取已忽略：本场奖励此前已入账。"
-      : `已入账：+${data.reward.gold} 金 / +${data.reward.exp} 经验`;
-    if (data.profile) state.profile = data.profile;
-  } catch (err) {
-    state.claimMsg = `领取失败：${err.message}`;
-  }
-  render();
+  await bus.dispatch("battle.claim");
 }
 
 async function loadProfile() {
@@ -413,8 +382,4 @@ async function loadProfile() {
 // ---------- 启动 ----------
 render();
 loadProfile();
-const pending = loadPending();
-if (pending) {
-  applyLineup(pending.body.lineup);
-  runBattle(pending.requestId, pending.body, true);
-}
+bus.resume(); // 有未完成的开战（wt.pending）时，同一 request_id 继续取回
