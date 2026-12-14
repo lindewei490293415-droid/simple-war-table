@@ -132,6 +132,20 @@ function Ensure-WorldStack() {
     }
 }
 
+function Ensure-Gate() {
+    Step "check gate"
+    if (Remote-Up "[c]onfig/gate.ini") {
+        Write-Host "    gate is running"
+        return
+    }
+    # 浏览器检查要先登录 gate；gate 不在 Ensure-WorldStack 的范围内（那是 worldsim/gateway/battle）。
+    # 2026-12-14 实测：gate 没起时 /api/login 返回 connection closed，table_check 卡在 90s 超时。
+    Step "start gate (launcher/gate)"
+    Invoke-Ssh "cd $Remote && : > log/gate.out && setsid -f bash launcher/gate > log/gate.out 2>&1 < /dev/null; echo STARTED" | Out-Null
+    Invoke-Ssh "for i in 1 2 3 4 5 6 7 8 9 10 11 12 13 14 15 16 17 18 19 20 21 22 23 24 25 26 27 28 29 30 31 32 33 34 35 36 37 38 39 40; do if grep -aq GATE_READY $Remote/log/gate.out 2>/dev/null; then exit 0; fi; sleep 0.25; done; tail -20 $Remote/log/gate.out; exit 1" | Out-Null
+    Write-Host "    gate ready on 20031"
+}
+
 function Start-Tunnels() {
     foreach ($port in 20031, 20035, 21038) {
         if (Test-Port "127.0.0.1" $port) {
@@ -430,6 +444,7 @@ function Run-Main() {
     if (-not $Rebuild -and -not $Reset) { Ensure-Campaign }
     Ensure-WorldStack
     if ($Rebuild -or $Reset) { Ensure-Campaign }
+    Ensure-Gate
     Start-Tunnels
     Start-Bff
     $health = Wait-Health $TimeoutSec

@@ -221,19 +221,19 @@ async function main() {
     let frame = null;
     if (MEASURE) {
         await waitFor(
-            "(() => { const w = document.querySelector('[data-ui="lineup.replay.stage"]').contentWindow; return !!(w && w.__b3dReady); })()",
+            "(() => { const w = document.querySelector('[data-ui=\"lineup.replay.stage\"]').contentWindow; return !!(w && w.__b3dReady); })()",
             "battle3d 就绪",
             30000,
         );
-        const hasPlay = await evaluate("!!document.querySelector('[data-ui="lineup.replay.stage"]').contentWindow.document.getElementById('play')");
+        const hasPlay = await evaluate("!!document.querySelector('[data-ui=\"lineup.replay.stage\"]').contentWindow.document.getElementById('play')");
         if (!hasPlay) fail("battle3d 缺 #play，无法重播");
         else {
-            await evaluate("document.querySelector('[data-ui="lineup.replay.stage"]').contentWindow.__b3d.setFrame(0)");
-            await evaluate("document.querySelector('[data-ui="lineup.replay.stage"]').contentWindow.document.getElementById('play').click()");
+            await evaluate("document.querySelector('[data-ui=\"lineup.replay.stage\"]').contentWindow.__b3d.setFrame(0)");
+            await evaluate("document.querySelector('[data-ui=\"lineup.replay.stage\"]').contentWindow.document.getElementById('play').click()");
             ok("battle3d 从 frame 0 播放");
         }
         await waitFor(
-            "(() => { const w = document.querySelector('[data-ui="lineup.replay.stage"]').contentWindow; return !!(w && w.__b3d && w.__b3d.runtime.playing); })()",
+            "(() => { const w = document.querySelector('[data-ui=\"lineup.replay.stage\"]').contentWindow; return !!(w && w.__b3d && w.__b3d.runtime.playing); })()",
             "battle3d 播放中",
             15000,
         );
@@ -259,9 +259,9 @@ async function main() {
             const p95 = Number(pct(0.95).toFixed(2));
             const fps = Number((1000 / median).toFixed(1));
             const dropped = samples.filter((d) => d > 20).length;
-            const state = JSON.parse(String(await evaluate("JSON.stringify(document.querySelector('[data-ui="lineup.replay.stage"]').contentWindow.__b3d.state)")));
-            const check = JSON.parse(String(await evaluate("JSON.stringify(document.querySelector('[data-ui="lineup.replay.stage"]').contentWindow.__b3d.checkRendered())")));
-            const errs = JSON.parse(String(await evaluate("JSON.stringify(document.querySelector('[data-ui="lineup.replay.stage"]').contentWindow.__b3dErrors || [])")));
+            const state = JSON.parse(String(await evaluate("JSON.stringify(document.querySelector('[data-ui=\"lineup.replay.stage\"]').contentWindow.__b3d.state)")));
+            const check = JSON.parse(String(await evaluate("JSON.stringify(document.querySelector('[data-ui=\"lineup.replay.stage\"]').contentWindow.__b3d.checkRendered())")));
+            const errs = JSON.parse(String(await evaluate("JSON.stringify(document.querySelector('[data-ui=\"lineup.replay.stage\"]').contentWindow.__b3dErrors || [])")));
             const renderer = await evaluate(`(() => {
                 const w = document.querySelector('[data-ui="lineup.replay.stage"]').contentWindow;
                 const c = w.document.querySelector("canvas");

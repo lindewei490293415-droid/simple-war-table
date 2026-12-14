@@ -135,6 +135,32 @@ powershell -NoProfile -File e2e\p1.ps1 -Rebuild        # 先重编 overlay/二�
 - 实测：900060、900063（浏览器，145/173 帧，15 实体、`lit=708/4096`、+100/+30）；
   900061、900064（`-SkipBrowser`）；`-Reset` 后 900064 PASS。
 
+## 宿主化后复跑（2026-12-14）
+
+产品页改成薄宿主（屏幕来自 `web/vendor/simple-ui/`）后第一次复跑全栈 e2e，修掉三处：
+
+1. **gate 不在编排里**：`p1.ps1` 只保证 worldsim/gateway/battle-service/battle_orch，
+   gate 没起时 `/api/login` 返回 `connection closed`，table 检查卡满 90s。
+   现在 `Ensure-Gate` 用 `pgrep -f config/gate.ini` 探测、缺则 `setsid bash launcher/gate` 并等
+   `GATE_READY`（脚本退出后 gate 留在容器里，不随 `-KeepServices` 回收）。
+2. **`lineup_check.mjs` 语法错误**：B 方案把断言从 id 迁到 `data-ui` 时留下未转义的嵌套引号
+   （`querySelector('[data-ui="lineup.replay.stage"]')`），Node 直接 `SyntaxError`；
+   之前没复跑所以一直没暴露。已改成 `\"` 转义。
+3. **`/api/army` 瞬时 5xx 口径**：BFF→campaign 是同步单通道，开战等待期间并发轮询会被挡住；
+   `table_check` 原来只豁免 `/api/army/events`，现在把 GET `/api/army` 的 5xx 也归入瞬时，
+   但**次数会写进报告**（不静默），4xx 与其它 5xx 仍然判红。
+
+复跑结果：
+
+```text
+[WT-TABLE] PASS  battle=900074 胜利 171 帧 6 单位 iframe 已嵌入 领奖 +100/+30
+[WT-LINEUP] PASS battle=900075 胜利 113 帧 6 单位 alive=2 领奖 +100/+30
+[WT-P1] PASS role=26045 stage=1 battle=900074 frames=171 units=6 gold=300 exp=90
+```
+
+> 说明：本次 gate 是手工先在容器里起的，随后才补进 `p1.ps1`；下一次从冷机跑应当由脚本自动拉起。
+> 全栈 e2e 依赖 `gsvip` 容器与 `D:/ssh_key/id_rsa`，属本机开发环境，不在 CI 内。
+
 ## 手段
 
 - 复用上游：`simple-battle-go/scripts/e2e-replay.ps1`（录制+转码+页面检查）、

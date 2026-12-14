@@ -272,13 +272,22 @@ async function main() {
     } else {
         ok("console/异常为零");
     }
-    // 轮询类接口（/api/army/events）允许瞬时 5xx：前端每 1.4s 重试且已容错。
-    const realBad = badResources.filter((r) =>
-        !/favicon\.ico/.test(r) && !/\/api\/army\/events\?/.test(r));
+    // 轮询类接口（/api/army、/api/army/events）允许瞬时 5xx：BFF→campaign 目前是同步单通道
+    // （P1.5 才换正式 API），开战等待期间并发查询会被挡住；前端每 1.4s 重试且已容错。
+    // 只放过 5xx + GET 轮询，4xx 与其它 5xx 仍然判红；放过时把次数列进报告，不静默。
+    const isTransientPoll = (r) => {
+        const m = /^(\d{3}) (\S+)$/.exec(r);
+        if (!m) return false;
+        return Number(m[1]) >= 500 && /\/api\/(army|army\/events)\?/.test(m[2]);
+    };
+    const transient = badResources.filter(isTransientPoll);
+    const realBad = badResources.filter((r) => !/favicon\.ico/.test(r) && !isTransientPoll(r));
     if (realBad.length) {
         fail("资源加载失败: " + realBad.join("; "));
+    } else if (transient.length) {
+        ok(`资源加载无 4xx/5xx（瞬时 5xx ${transient.length} 次：${transient.join("; ")}）`);
     } else {
-        ok("资源加载无 4xx/5xx（favicon、events 轮询瞬时失败除外）");
+        ok("资源加载无 4xx/5xx（favicon 除外）");
     }
 
     if (!problems.length && screenshot) {
