@@ -10,6 +10,8 @@
 //   - 组件样式来自 kit.css，屏幕布局来自 war-table.hud.css，本文件只做数据 → DOM 的映射。
 //
 // 显隐矩阵与 intent 守卫来自 screen.manifest.json v0.3，改契约要同步改这里。
+// 玩家可见文案一律走 t("key")，目录在 src/screens/messages.zh-CN.js。
+import { t as defaultT } from "../i18n.js";
 
 const STATE_VISIBLE = {
   "brand": ["loading", "ready", "staging", "pending", "settled", "error", "stale"],
@@ -23,9 +25,6 @@ const STATE_VISIBLE = {
   "log": ["loading", "ready", "staging", "pending", "settled", "error", "stale"],
 };
 
-const FORMATION_SELECTED_MSG = "已选阵型，可开战。";
-const PENDING_MSG = "开战中（等待战报，最多 60s）…";
-
 // winnerCamp 语义以 simple-war-table/game/ts/test/battle_core.test.mjs 的 RewardFor 为准：
 // 0 = 我方胜，1 = 敌方胜，其它（如 -1）= 平局。
 const CAMP_WIN = 0;
@@ -33,7 +32,7 @@ const CAMP_LOSE = 1;
 
 function q(root, sel) {
   const el = root.querySelector(sel);
-  if (!el) throw new Error(`war-table.hud：骨架缺少 ${sel}（骨架与契约不同步？）`);
+  if (!el) throw new Error(`war-table.hud：骨架缺少 ${sel}（骨架与契约不同步？）`); /* ui-allow: 开发者错误信息（不面向玩家） */
   return el;
 }
 
@@ -43,7 +42,11 @@ function chipText(el, text, tone) {
   if (tone) el.classList.add(`ui-chip--${tone}`);
 }
 
-export function bind(root, { onIntent = () => {}, routes = {} } = {}) {
+export function bind(root, { onIntent = () => {}, routes = {}, t = defaultT } = {}) {
+  // 骨架静态文案由 data-i18n / data-i18n-aria 驱动；宿主可传自己的 t 覆盖（多语言/活动页）
+  for (const el of root.querySelectorAll("[data-i18n]")) el.textContent = t(el.dataset.i18n);
+  for (const el of root.querySelectorAll("[data-i18n-aria]")) el.setAttribute("aria-label", t(el.dataset.i18nAria));
+
   const els = {
     conn: q(root, '[data-ui="hud.status.conn"]'),
     role: q(root, '[data-ui="hud.status.role"]'),
@@ -87,24 +90,28 @@ export function bind(root, { onIntent = () => {}, routes = {} } = {}) {
 
   function render(state, data) {
     lastData = data;
-    const conn = !data.session.connected ? "LOGIN" : state === "loading" ? "LOADING" : state === "stale" ? "RECONNECT" : "READY";
-    chipText(els.conn, conn, conn === "READY" ? "ok" : conn === "RECONNECT" ? "bad" : null);
-    chipText(els.role, data.session.roleId ? `role ${data.session.roleId}` : "role —");
+    const connState = !data.session.connected ? "login" : state === "loading" ? "loading" : state === "stale" ? "reconnect" : "ready";
+    chipText(els.conn, t(`hud.status.conn.${connState}`), connState === "ready" ? "ok" : connState === "reconnect" ? "bad" : null);
+    chipText(els.role, data.session.roleId ? t("hud.status.role", { roleId: data.session.roleId }) : t("hud.status.role.empty"));
     const army = data.armies?.[0];
     // 军团 chip：与产品一致地表达"状态 + 位置"，而不是只报个数——
     // 玩家看 HUD 是为了知道"我的军团现在在哪、在干什么"。
     const armyText = army
-      ? `军团 ${army.status ?? "—"} @${Math.round(army.pos?.x ?? -1)},${Math.round(army.pos?.y ?? -1)}`
-      : "军团 —";
+      ? t("hud.status.army", {
+          status: army.status ?? "—",
+          x: Math.round(army.pos?.x ?? -1),
+          y: Math.round(army.pos?.y ?? -1),
+        })
+      : t("hud.status.army.empty");
     const armyTone = army?.status === "battle" ? "bad" : army?.status === "idle" ? "ok" : null;
-    chipText(els.army, state === "stale" ? armyText + " · 旧" : armyText, state === "stale" ? "bad" : armyTone);
-    const res = data.profile.gold == null ? "金 — / 经验 —" : `金 ${data.profile.gold} / 经验 ${data.profile.exp}`;
-    chipText(els.res, state === "stale" ? res + " · 旧" : res, state === "stale" ? "bad" : null);
-    chipText(els.ws, data.session.frames != null ? `ws f${data.session.frames}/k${data.session.keyFrames}` : "ws —");
-    chipText(els.errors, `errors ${data.errors ?? 0}`, (data.errors ?? 0) > 0 ? "bad" : null);
+    chipText(els.army, state === "stale" ? armyText + t("common.staleSuffix") : armyText, state === "stale" ? "bad" : armyTone);
+    const res = data.profile.gold == null ? t("hud.status.res.empty") : t("hud.status.res", { gold: data.profile.gold, exp: data.profile.exp });
+    chipText(els.res, state === "stale" ? res + t("common.staleSuffix") : res, state === "stale" ? "bad" : null);
+    chipText(els.ws, data.session.frames != null ? t("hud.status.ws", { frames: data.session.frames, keyFrames: data.session.keyFrames }) : t("hud.status.ws.empty"));
+    chipText(els.errors, t("hud.status.errors", { count: data.errors ?? 0 }), (data.errors ?? 0) > 0 ? "bad" : null);
 
     els.hint.textContent = data.hint ?? "";
-    els.stage.textContent = data.stage?.key ?? "stage —";
+    els.stage.textContent = data.stage?.key ?? t("hud.engage.stage.empty");
 
     // engage 区域：staging / pending / settled 可见。
     // settled 也保留：战报出来后玩家可能还要再打同一据点（守军未清），
@@ -129,7 +136,7 @@ export function bind(root, { onIntent = () => {}, routes = {} } = {}) {
       }
       els.engageBtn.disabled =
         state === "pending" || !data.selectedFormation || (state === "settled" && !data.canEngage);
-      const msg = state === "pending" ? PENDING_MSG : data.selectedFormation ? FORMATION_SELECTED_MSG : "";
+      const msg = state === "pending" ? t("hud.msg.pending") : data.selectedFormation ? t("hud.msg.formationSelected") : "";
       els.engageMsg.textContent = msg;
       els.engageMsg.classList.toggle("hud-screen__msg--ok", state === "staging" && !!data.selectedFormation);
     }
@@ -140,19 +147,24 @@ export function bind(root, { onIntent = () => {}, routes = {} } = {}) {
     els.result.hidden = !showResult;
     if (showResult) {
       const camp = report.winnerCamp;
-      const verdict = camp === CAMP_WIN ? "胜利" : camp === CAMP_LOSE ? "战败" : "平局";
+      const verdict = t(camp === CAMP_WIN ? "common.verdict.win" : camp === CAMP_LOSE ? "common.verdict.lose" : "common.verdict.draw");
       els.verdict.textContent = verdict;
       els.verdict.className =
         "hud-screen__verdict" + (camp === CAMP_WIN ? " hud-screen__verdict--win" : camp === CAMP_LOSE ? " hud-screen__verdict--lose" : " hud-screen__verdict--draw");
       els.stats.textContent = "";
+      // data-ui 用稳定的英文 id，显示名走文案目录：翻译不能让测试锚点跟着漂
       const rows = [
-        ["battle", report.battleId],
-        ["frames", report.frames],
-        ["units", report.units],
-        ["alive", report.alive],
-        ["reward", report.reward ? `${report.reward.gold} 金 / ${report.reward.exp} 经验` : "—"],
+        ["battle", t("hud.result.row.battle"), report.battleId],
+        ["frames", t("hud.result.row.frames"), report.frames],
+        ["units", t("hud.result.row.units"), report.units],
+        ["alive", t("hud.result.row.alive"), report.alive],
+        [
+          "reward",
+          t("hud.result.row.reward"),
+          report.reward ? t("common.reward", { gold: report.reward.gold, exp: report.reward.exp }) : "—",
+        ],
       ];
-      for (const [label, value] of rows) {
+      for (const [id, label, value] of rows) {
         const row = document.createElement("div");
         row.className = "ui-row";
         const l = document.createElement("span");
@@ -161,13 +173,13 @@ export function bind(root, { onIntent = () => {}, routes = {} } = {}) {
         const v = document.createElement("span");
         v.className = "ui-row__value";
         // 每行一个语义锚点：测试/埋点/AI 定位都不必靠"第 N 个 div"
-        v.dataset.ui = `hud.result.${label}`;
+        v.dataset.ui = `hud.result.${id}`;
         v.textContent = String(value ?? "—");
         row.append(l, v);
         els.stats.appendChild(row);
       }
       els.claimBtn.disabled = !!data.claimed;
-      els.claimBtn.textContent = data.claimed ? "已领取" : "领取奖励";
+      els.claimBtn.textContent = data.claimed ? t("common.claimed") : t("common.claim");
       els.resultMsg.textContent = data.resultMsg ?? "";
     }
 
@@ -176,7 +188,7 @@ export function bind(root, { onIntent = () => {}, routes = {} } = {}) {
     els.replay.hidden = !showReplay;
     const replayError = data.replayError ?? "";
     els.replayError.hidden = !replayError;
-    els.replayError.textContent = replayError ? `回放装载失败：${replayError}` : "";
+    els.replayError.textContent = replayError ? t("hud.replay.error", { error: replayError }) : "";
     els.replayFrame.hidden = !!replayError;
     // src 由 BFF 下发；夹具里为空时不设 src，避免截图基线里出现错误页
     if (showReplay && !replayError && data.replayUrl) els.replayFrame.src = data.replayUrl;

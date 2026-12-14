@@ -9,6 +9,8 @@
 //   render(state, data)：数据 → DOM，纯映射，不持有状态。
 //
 // 棋盘 9×9 = 81 格，由 render 生成/复用；我方为左四列（col 0-3）。
+// 玩家可见文案一律走 t("key")，目录在 src/screens/messages.zh-CN.js。
+import { t as defaultT } from "../i18n.js";
 
 const BOARD_SIZE = 9;
 const OWN_COLS = 4;
@@ -34,11 +36,15 @@ const STATE_VISIBLE = {
 
 function q(root, sel) {
   const el = root.querySelector(sel);
-  if (!el) throw new Error(`war-table.lineup：骨架缺少 ${sel}（骨架与契约不同步？）`);
+  if (!el) throw new Error(`war-table.lineup：骨架缺少 ${sel}（骨架与契约不同步？）`); /* ui-allow: 开发者错误信息（不面向玩家） */
   return el;
 }
 
-export function bind(root, { onIntent = () => {}, routes = {} } = {}) {
+export function bind(root, { onIntent = () => {}, routes = {}, t = defaultT } = {}) {
+  // 骨架静态文案由 data-i18n / data-i18n-aria 驱动；宿主可传自己的 t 覆盖（多语言/活动页）
+  for (const el of root.querySelectorAll("[data-i18n]")) el.textContent = t(el.dataset.i18n);
+  for (const el of root.querySelectorAll("[data-i18n-aria]")) el.setAttribute("aria-label", t(el.dataset.i18nAria));
+
   const els = {
     role: q(root, '[data-ui="lineup.profile.role"]'),
     gold: q(root, '[data-ui="lineup.profile.gold"]'),
@@ -100,7 +106,14 @@ export function bind(root, { onIntent = () => {}, routes = {} } = {}) {
         b.type = "button";
         b.className = "lineup-cell" + (col < OWN_COLS ? " lineup-cell--own" : " lineup-cell--enemy");
         b.dataset.cell = `${row},${col}`;
-        b.setAttribute("aria-label", `第 ${row + 1} 行 第 ${col + 1} 列${col < OWN_COLS ? "（我方）" : "（敌方）"}`);
+        b.setAttribute(
+          "aria-label",
+          t("lineup.cell.aria", {
+            row: row + 1,
+            col: col + 1,
+            side: t(col < OWN_COLS ? "lineup.cell.aria.own" : "lineup.cell.aria.enemy"),
+          }),
+        );
         els.board.appendChild(b);
         cells.set(`${row},${col}`, b);
       }
@@ -137,20 +150,21 @@ export function bind(root, { onIntent = () => {}, routes = {} } = {}) {
       const hero = heroId ? rosterById.get(heroId) : null;
       const isEnemy = !heroId && enemyAt.has(key);
       // 敌方棋子是"看得见的威胁"，不是我方空位：玩家要能一眼看出对面摆在哪
-      btn.textContent = hero ? (hero.glyph ?? hero.name?.slice(0, 1) ?? "") : isEnemy ? "敌" : "";
+      btn.textContent = hero ? (hero.glyph ?? hero.name?.slice(0, 1) ?? "") : isEnemy ? t("lineup.cell.enemy") : "";
       btn.classList.toggle("lineup-cell--filled", !!heroId);
       btn.classList.toggle("lineup-cell--enemy-occ", isEnemy);
       btn.disabled = state !== "ready";
+      const [row, col] = key.split(",").map((n) => Number(n) + 1);
       btn.title = hero
-        ? `${hero.name} · R${Number(key.split(",")[0]) + 1}C${Number(key.split(",")[1]) + 1}`
+        ? t("lineup.cell.heroTitle", { name: hero.name, row, col })
         : isEnemy
-          ? `敌方单位 R${Number(key.split(",")[0]) + 1}C${Number(key.split(",")[1]) + 1}`
+          ? t("lineup.cell.enemyTitle", { row, col })
           : "";
     }
 
     // 英雄列表（只有 ready 能选；pending 展示「已上阵」但整列禁用）
     const heroes = data.roster ?? [];
-    els.sideTitle.textContent = heroes.length ? `出征 · ${heroes.length} 个单位` : "出征";
+    els.sideTitle.textContent = heroes.length ? t("lineup.side.titleCount", { count: heroes.length }) : t("lineup.side.title");
     els.roster.textContent = "";
     const posOf = new Map(Object.entries(placed).map(([key, heroId]) => [heroId, key]));
     for (const h of heroes) {
@@ -184,8 +198,8 @@ export function bind(root, { onIntent = () => {}, routes = {} } = {}) {
       st.textContent = pos
         ? `R${Number(pos.split(",")[0]) + 1}C${Number(pos.split(",")[1]) + 1}`
         : h.placed
-          ? "已上阵"
-          : "未上阵";
+          ? t("lineup.hero.placed")
+          : t("lineup.hero.unplaced");
       b.append(dot, meta, st);
       els.roster.appendChild(b);
     }
@@ -208,18 +222,18 @@ export function bind(root, { onIntent = () => {}, routes = {} } = {}) {
     els.result.hidden = !showResult;
     if (showResult) {
       const camp = report.winnerCamp;
-      const v = camp === CAMP_WIN ? "胜利" : camp === CAMP_LOSE ? "战败" : "平局";
+      const v = t(camp === CAMP_WIN ? "common.verdict.win" : camp === CAMP_LOSE ? "common.verdict.lose" : "common.verdict.draw");
       els.verdict.textContent = v;
       els.verdict.className =
         "lineup-verdict" +
         (camp === CAMP_WIN ? " lineup-verdict--win" : camp === CAMP_LOSE ? " lineup-verdict--lose" : " lineup-verdict--draw");
-      els.battle.textContent = `battle ${report.battleId}`;
+      els.battle.textContent = t("lineup.result.battle", { battleId: report.battleId });
       els.frames.textContent = report.frames ?? "—";
       els.units.textContent = report.units ?? "—";
       els.alive.textContent = report.alive ?? "—";
-      els.reward.textContent = report.reward ? `${report.reward.gold} 金 / ${report.reward.exp} 经验` : "—";
+      els.reward.textContent = report.reward ? t("common.reward", { gold: report.reward.gold, exp: report.reward.exp }) : "—";
       els.claim.disabled = !!data.claimed;
-      els.claim.textContent = data.claimed ? "已领取" : "领取奖励";
+      els.claim.textContent = data.claimed ? t("common.claimed") : t("common.claim");
       els.claimMsg.textContent = data.claimMsg ?? "";
     }
 
@@ -228,7 +242,7 @@ export function bind(root, { onIntent = () => {}, routes = {} } = {}) {
     els.replay.hidden = !showReplay;
     const replayError = data.replayError ?? "";
     els.replayError.hidden = !replayError;
-    els.replayError.textContent = replayError ? `战报已出，但回放装载失败：${replayError}` : "";
+    els.replayError.textContent = replayError ? t("lineup.replay.error", { error: replayError }) : "";
     els.replayFrame.hidden = !!replayError;
     if (showReplay && !replayError && data.replayUrl) els.replayFrame.src = data.replayUrl;
   }
