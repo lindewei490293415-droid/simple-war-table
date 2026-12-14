@@ -1,5 +1,10 @@
 #!/bin/bash
 . $(dirname $0)/env
 cd $G_SCRIPT_DIR
+# P1.5 biz gRPC: sngo-bridge waits for the Lua biz reply up to this guard.
+# CampaignFight/ArmyEngage block on battle_reports for up to campaign_result_wait
+# (60s), so the guard must cover it (bridge clamp max = 60000). A battle that
+# outlives the guard degrades to the idempotent pending-retry flow (docs/08 §5).
+export SNGO_BIZ_TIMEOUT_MS=60000
 echo "start campaign: server_root = ${G_SERVER_ROOT}, script_dir = ${G_SCRIPT_DIR}"
 exec ${G_SERVER_ROOT}/engine/skynet ${G_SERVER_ROOT}/config/campaign.ini

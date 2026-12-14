@@ -56,18 +56,26 @@ function Sync-Artifacts() {
     }
     Step "sync game lua -> $Remote/logic/lua/game"
     Invoke-Ssh "rm -rf $Remote/logic/lua/game"
-    & scp @ScpArgs -r $gameLua "root@$HostName`:$Remote/logic/lua/"
-    if ($LASTEXITCODE -ne 0) {
-        Fail "scp game lua failed"
-    }
-    Step "sync campaign.ini and launcher"
-    & scp @ScpArgs (Join-Path $Root "deploy/config/campaign.ini") "root@$HostName`:$Remote/config/"
-    if ($LASTEXITCODE -ne 0) {
-        Fail "scp campaign.ini failed"
-    }
-    & scp @ScpArgs (Join-Path $Root "deploy/launcher/campaign") "root@$HostName`:$Remote/launcher/"
-    if ($LASTEXITCODE -ne 0) {
-        Fail "scp launcher failed"
+    # scp mis-parses drive-letter absolute paths (F:\... becomes remote spec
+    # "host F:\..." -> junk dir on the remote, exit 0). Run from the repo root
+    # with colon-free relative paths instead (2026-12-14, P1.5 sync fix).
+    Push-Location $Root
+    try {
+        & scp @ScpArgs -r "build/lua/game" "root@$HostName`:$Remote/logic/lua/"
+        if ($LASTEXITCODE -ne 0) {
+            Fail "scp game lua failed"
+        }
+        Step "sync campaign.ini and launcher"
+        & scp @ScpArgs "deploy/config/campaign.ini" "root@$HostName`:$Remote/config/"
+        if ($LASTEXITCODE -ne 0) {
+            Fail "scp campaign.ini failed"
+        }
+        & scp @ScpArgs "deploy/launcher/campaign" "root@$HostName`:$Remote/launcher/"
+        if ($LASTEXITCODE -ne 0) {
+            Fail "scp launcher failed"
+        }
+    } finally {
+        Pop-Location
     }
     Invoke-Ssh "chmod +x $Remote/launcher/campaign"
 }

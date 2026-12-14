@@ -17,7 +17,7 @@ import { ReadFileAll } from "framework/storage/file_io";
 import { EncodeBase64 } from "framework/db/bson_extjson";
 import { Sngo } from "framework/sngo/sngo_client";
 import { EnsureEtcdRegistry, ResolveService } from "framework/etcd/registry";
-import { CallResolvedAddr, CloseAllCallerPools } from "framework/etcd/entity_caller";
+import { CallResolvedAddr, CloseAllCallerPools, RegisterGrpcBizMethod } from "framework/etcd/entity_caller";
 import { RegDebugCmd } from "framework/debug/debug_cmd";
 import { ServiceApp } from "service/framework/service_app";
 import {
@@ -80,6 +80,8 @@ class CampaignApp extends ServiceApp {
     private lastBattleID = 0;
     private worldsimAddr = "";
     private worldsimAuth = "";
+    /** P1.5 biz gRPC bearer token (payload-level; empty = fail-closed). */
+    private bizToken = "";
 
     OnInit(): void {
         const db = LoadDbConfig();
@@ -157,7 +159,129 @@ class CampaignApp extends ServiceApp {
         RegDebugCmd("GARRISON_ENSURE", (arg: string): void => {
             skynet.retpack(this.OnGarrisonEnsure(arg !== undefined ? arg : ""));
         });
+        this.StartBizGrpc();
         log.i("CAMPAIGN_READY");
+    }
+
+    // ---------------- P1.5 formal biz gRPC (docs/08-p15-campaign-api.md) ----------------
+
+    /** Biz method names, fixed order for the Go-side registry JSON. */
+    private BizMethodNames(): string[] {
+        return [
+            "CampaignSixV6", "CampaignFight", "CampaignClaim", "CampaignProfile",
+            "CampaignReset", "CampaignReplay", "CampaignReport", "CampaignWait",
+            "CampaignStatus", "ArmyEnsure", "ArmyState", "ArmyMarch",
+            "ArmyEvents", "ArmyEngage", "ArmyReset", "GarrisonEnsure",
+        ];
+    }
+
+    /**
+     * Start the sngo business gRPC server (same pattern as battle_orch StartGrpc):
+     * env grpc_port=0 keeps the console-only mode; env biz_token is the shared
+     * secret the BFF must put into every payload (empty = fail-closed).
+     */
+    private StartBizGrpc(): void {
+        const port = EnvNumOf("grpc_port", 0);
+        if (port <= 0) {
+            log.i("grpc_port=0; biz gRPC disabled (console-only)");
+            return;
+        }
+        this.bizToken = EnvStrOf("biz_token", "");
+        const names = this.BizMethodNames();
+        const self = tostring(skynet.self());
+        let methods = "{";
+        for (let i = 0; i < names.length; i++) {
+            if (i > 0) {
+                methods += ",";
+            }
+            methods += "\"" + names[i] + "\":" + self;
+        }
+        methods += "}";
+        if (Sngo.GrpcServiceStart(port, skynet.self(), methods) !== 0) {
+            log.e("Sngo.GrpcServiceStart failed port=" + port);
+            return;
+        }
+        for (let i = 0; i < names.length; i++) {
+            const name = names[i];
+            RegisterGrpcBizMethod(name, (payload: string): string => this.OnBizCall(name, payload));
+        }
+        log.i("biz grpc port=" + port + " methods=" + names.length
+            + " auth=" + (this.bizToken !== "" ? "token" : "fail-closed"));
+    }
+
+    /** Route a biz method to the same handler the debug console uses. */
+    private DispatchBiz(method: string, arg: string): string {
+        if (method === "CampaignSixV6") {
+            return this.OnSixV6(arg);
+        }
+        if (method === "CampaignFight") {
+            return this.OnFight(arg);
+        }
+        if (method === "CampaignClaim") {
+            return this.OnClaim(arg);
+        }
+        if (method === "CampaignProfile") {
+            return this.OnProfile(arg);
+        }
+        if (method === "CampaignReset") {
+            return this.OnResetProfile(arg);
+        }
+        if (method === "CampaignReplay") {
+            return this.OnReplay(arg);
+        }
+        if (method === "CampaignReport") {
+            return this.OnReport(arg);
+        }
+        if (method === "CampaignWait") {
+            return this.OnWait(arg);
+        }
+        if (method === "CampaignStatus") {
+            return this.OnStatus();
+        }
+        if (method === "ArmyEnsure") {
+            return this.OnArmyEnsure(arg);
+        }
+        if (method === "ArmyState") {
+            return this.OnArmyState(arg);
+        }
+        if (method === "ArmyMarch") {
+            return this.OnArmyMarch(arg);
+        }
+        if (method === "ArmyEvents") {
+            return this.OnArmyEvents(arg);
+        }
+        if (method === "ArmyEngage") {
+            return this.OnArmyEngage(arg);
+        }
+        if (method === "ArmyReset") {
+            return this.OnArmyReset(arg);
+        }
+        if (method === "GarrisonEnsure") {
+            return this.OnGarrisonEnsure(arg);
+        }
+        return "ERR|unknown_method:" + method;
+    }
+
+    /**
+     * Biz entry: payload = {"token":"...","arg":"..."}. The sngo bridge forwards
+     * only typ/method/payload/trace (no authorization metadata), so the token
+     * rides in the payload; unset biz_token rejects everything (fail-closed).
+     * Response text is byte-identical to the debug console handlers.
+     */
+    private OnBizCall(method: string, payload: string): string {
+        const body = this.codec !== undefined ? this.codec.decode(payload) : undefined;
+        if (body === undefined) {
+            return "ERR|biz_bad_payload";
+        }
+        if (this.bizToken === "") {
+            return "ERR|biz_token_not_configured";
+        }
+        const token = typeof body.token === "string" ? body.token : "";
+        if (token !== this.bizToken) {
+            return "ERR|bad_token";
+        }
+        const arg = typeof body.arg === "string" ? body.arg : "";
+        return this.DispatchBiz(method, arg);
     }
 
     override OnShutdown(): void {

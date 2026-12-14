@@ -66,10 +66,14 @@
   版本核对后再全量编译。
 - 本工作区有 reparse/dedup 属性的文件：用 `statSync` 判型，不要用 `Dirent.isFile()`；
   遇到无法写入先确认是否为 `IO_REPARSE_TAG_DEDUP` 壳。
+- **scp 源路径禁止带盘符冒号**：`F:\...` 会被 scp 解析成 `host F` 远端规格，在远端
+  创建以完整路径为名的垃圾文件/目录且 **exit 0 静默假成功**（2026-12-14 P1.5 实测，
+  `dev.ps1` 因此同步失效）。一律 Push-Location 后用相对路径（无冒号）。
 - 行尾：`.md/.ps1/.cmd` CRLF；`.sh/.ts/.go/.mjs/.json` LF（见 `.gitattributes`）。
 - `battle_orch` 已支持 N 单位（`simple-server dda65dd`，P0.4 6v6 实跑）；`rec.units` 按
   camp/source 排序，改多单位前先看上游排序契约。
-- BFF→campaign 在 P0 走 skynet 调试控制台（需 21038 SSH 隧道，dev-only，见 `bridge/README.md`）。
+- BFF→campaign 自 P1.5 起走正式 biz gRPC（21039 + 载荷级 token，见 `docs/08-p15-campaign-api.md`；
+  调试控制台 21038 仅人工排障）。
 - `battle3d` 目前只读离线 `server_replay_data.js`；实时要上游加注入 API + SKRP2 尾部
   Flush 或网关流适配。
 - Fyne 客户端世界尺寸写死 4000×3000，服务端/网关是 4000×4000；它不是本仓主客户端。
