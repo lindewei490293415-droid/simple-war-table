@@ -1,13 +1,13 @@
 {
   "product": "0.0.0",
-  "updated": "2026-12-01",
+  "updated": "2026-12-14",
   "note": "submodules under upstream/ pin the exact commits; this file is the human-readable summary",
   "upstream": {
     "simple-server": "0b8c281",
-    "simple-battle-go": "9040a71",
+    "simple-battle-go": "71a0103",
     "simple-art": "eb468d4",
     "simple-client": "cc36dfb",
-    "simple-protocols": "39a8254",
+    "simple-protocols": "9f2d81d",
     "simple-xlsgen": "71a566c"
   }
 }
