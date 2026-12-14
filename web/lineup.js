@@ -8,18 +8,23 @@
 //   本文件不手写任何界面 DOM。
 import { bind } from "/vendor/simple-ui/screens/war-table.lineup/war-table.lineup.js";
 import { createIntentBus } from "/vendor/simple-ui/runtime/intents.js";
+import { createI18n } from "/vendor/simple-ui/screens/i18n.js";
+import { messages } from "./messages.zh-CN.js";
 
 const SCREEN_BASE = "/vendor/simple-ui/screens/war-table.lineup";
 const ROUTES = { replay: "/", world: "/world.html" };
+
+// 文案目录合并了 vendor 的屏幕目录：bind({ t }) 与本文件的 t 用同一个语言切换点。
+const t = createI18n(messages);
 
 const ROWS = 9;
 const PLAYER_MAX_COL = 3;
 const ROLE = 26045;
 
 const HEROES = [
-  { id: 1, name: "铁卫", glyph: "铁", tone: "info", role: "前排 / 承伤" },
-  { id: 2, name: "弓手", glyph: "弓", tone: "ok", role: "中排 / 输出" },
-  { id: 3, name: "术士", glyph: "术", tone: "accent", role: "后排 / 爆发" },
+  { id: 1, name: t("wt.lineup.hero.1.name"), glyph: t("wt.lineup.hero.1.glyph"), tone: "info", role: t("wt.lineup.hero.1.role") },
+  { id: 2, name: t("wt.lineup.hero.2.name"), glyph: t("wt.lineup.hero.2.glyph"), tone: "ok", role: t("wt.lineup.hero.2.role") },
+  { id: 3, name: t("wt.lineup.hero.3.name"), glyph: t("wt.lineup.hero.3.glyph"), tone: "accent", role: t("wt.lineup.hero.3.role") },
 ];
 
 // Fixed P0 opponent (mirrors campaign_srv BuildEnemyLineup).
@@ -55,7 +60,7 @@ const skeleton = await (await fetch(`${SCREEN_BASE}/war-table.lineup.html`)).tex
 const parsed = new DOMParser().parseFromString(skeleton, "text/html");
 const root = document.importNode(parsed.body.firstElementChild, true);
 document.getElementById("screen").replaceChildren(root);
-api = bind(root, { onIntent, routes: ROUTES });
+api = bind(root, { onIntent, routes: ROUTES, t });
 
 // ---------- 布阵规则 ----------
 function heroOf(id) {
@@ -88,7 +93,7 @@ function setMsg(text, tone = null) {
 
 function onCell(row, col) {
   if (col > PLAYER_MAX_COL) {
-    setMsg("敌方半场不能布阵。");
+    setMsg(t("wt.lineup.msg.enemyCell"));
     render();
     return;
   }
@@ -122,7 +127,7 @@ function randomLineup() {
   state.claimMsg = "";
   state.replayUrl = "";
   state.replayError = "";
-  setMsg("随机布阵完成");
+  setMsg(t("wt.lineup.msg.randomized"));
   render();
 }
 
@@ -138,17 +143,17 @@ function deriveState() {
 function hintText(screenState) {
   switch (screenState) {
     case "loading":
-      return "正在加载档案…";
+      return t("wt.lineup.hint.loading");
     case "error":
-      return "档案不可用，先刷新档案。";
+      return t("wt.lineup.hint.error");
     case "pending":
-      return "开战中，布阵已锁定。";
+      return t("wt.lineup.hint.pending");
     case "settled":
-      return "战报已出。领取后可重新布阵。";
+      return t("wt.lineup.hint.settled");
     default:
       return allPlaced()
-        ? `已就位：${lineupText()}`
-        : "选左侧英雄，然后点亮我方区域（左 4 列）。";
+        ? t("wt.lineup.hint.placed", { lineup: lineupText() })
+        : t("wt.lineup.hint.editing");
   }
 }
 
@@ -163,7 +168,7 @@ function viewModel(screenState) {
     profile: {
       gold: state.profile?.gold ?? null,
       exp: state.profile?.exp ?? null,
-      record: state.profile ? `${state.profile.wins ?? 0} 胜 / ${state.profile.battles ?? 0} 场` : null,
+      record: state.profile ? t("wt.lineup.record", { wins: state.profile.wins ?? 0, battles: state.profile.battles ?? 0 }) : null,
     },
     roster: HEROES.map((h) => ({
       heroId: String(h.id),
@@ -230,7 +235,7 @@ function onIntent(name, payload) {
     case "nav.goto":
       break; // 真实地址由 routes 注入，保留原生跳转语义
     default:
-      setMsg(`未处理的 intent：${name}`, "bad");
+      setMsg(t("wt.intent.unhandled", { name }), "bad");
       render();
   }
 }
@@ -238,7 +243,7 @@ function onIntent(name, payload) {
 // ---------- intent bus：开战（幂等重试 + 刷新续取）/ 领奖 ----------
 const PENDING_TTL_MS = 15 * 60 * 1000;
 const BATTLE_DEADLINE_MS = 120 * 1000;
-const waited = (ms) => `已等待 ${Math.round(ms / 1000)}s`;
+const waited = (ms) => t("wt.waited", { seconds: Math.round(ms / 1000) });
 
 // 控制流（串行 / 幂等键 / 重试 / 持久化续取）在 vendor 的 runtime/intents.js；
 // 这里只描述"一次调用怎么发、结果怎么落到领域状态"。
@@ -253,7 +258,7 @@ const bus = createIntentBus({
       // 刷新续取：先恢复布阵与文案，再沿用同一 request_id 继续等结果
       onResume: ({ payload }) => {
         applyLineup(payload.lineup);
-        setMsg("正在取回上一场战斗的结果…");
+        setMsg(t("wt.lineup.msg.resuming"));
         render();
       },
       onProgress: ({ note }) => {
@@ -262,7 +267,7 @@ const bus = createIntentBus({
       },
       attempt: async ({ payload, elapsedMs, attempt: nth, resumed }) => {
         if (nth === 1 && !resumed) {
-          setMsg("开战中：播种 → battle_orch → battle-service（约 10~30 秒）…");
+          setMsg(t("wt.lineup.msg.starting"));
           render();
         }
         let res, data;
@@ -275,7 +280,7 @@ const bus = createIntentBus({
           data = await res.json();
         } catch {
           // 网络抖动/网关重启：同一 request_id 重试是幂等的
-          return { retry: true, note: `连接中断，重试中… ${waited(elapsedMs)}` };
+          return { retry: true, note: t("wt.lineup.msg.reconnecting", { elapsed: waited(elapsedMs) }) };
         }
         if (res.ok && data.ok) {
           applyReport(data);
@@ -285,7 +290,7 @@ const bus = createIntentBus({
         const retryable = res.status === 504 || data.code === "pending" || data.code === "busy";
         if (!retryable) return { fatal: text };
         const battle = data.battle_id ? `battle ${data.battle_id} · ` : "";
-        return { retry: true, note: `${battle}结算中… ${waited(elapsedMs)}` };
+        return { retry: true, note: t("wt.lineup.msg.settling", { battle, elapsed: waited(elapsedMs) }) };
       },
     },
     "battle.claim": {
@@ -300,8 +305,8 @@ const bus = createIntentBus({
         if (!res.ok || !data.ok) return { fatal: data.error || `HTTP ${res.status}` };
         state.claimed = true;
         state.claimMsg = data.replayed
-          ? "重复领取已忽略：本场奖励此前已入账。"
-          : `已入账：+${data.reward.gold} 金 / +${data.reward.exp} 经验`;
+          ? t("wt.lineup.msg.claimReplayed")
+          : t("wt.lineup.msg.claimDone", { gold: data.reward.gold, exp: data.reward.exp });
         if (data.profile) state.profile = data.profile;
         return { done: true, result: data };
       },
@@ -313,11 +318,11 @@ const bus = createIntentBus({
   },
   onError: (name, err) => {
     if (name === "battle.claim") {
-      state.claimMsg = `领取失败：${err.message}`;
+      state.claimMsg = t("wt.lineup.msg.claimFailed", { error: err.message });
     } else if (err.timeout) {
-      setMsg("战斗仍未返回结果；刷新页面会用同一 request_id 继续取回。", "bad");
+      setMsg(t("wt.lineup.msg.timeout"), "bad");
     } else {
-      setMsg(`开战失败：${err.message}`, "bad");
+      setMsg(t("wt.lineup.msg.engageFailed", { error: err.message }), "bad");
     }
     render();
   },
@@ -353,11 +358,11 @@ function applyReport(data) {
     winnerCamp: report.winnerCamp,
   };
   state.claimed = !!data.claimed;
-  state.claimMsg = data.claimed ? "本场奖励已入账（幂等）。" : "";
+  state.claimMsg = data.claimed ? t("wt.lineup.msg.reportClaimed") : "";
   state.replayError = data.replay_error || "";
   state.replayUrl = data.replay_error ? "" : `/art/experiments/battle3d/index.html?battle=0&t=${Date.now()}`;
   if (data.profile) state.profile = data.profile;
-  setMsg(data.replay_error ? `战报已出，但回放装载失败：${data.replay_error}` : "", data.replay_error ? "bad" : null);
+  setMsg(data.replay_error ? t("wt.lineup.msg.replayError", { error: data.replay_error }) : "", data.replay_error ? "bad" : null);
 }
 
 async function claim() {
@@ -374,7 +379,7 @@ async function loadProfile() {
     setMsg("");
   } catch (err) {
     state.profileError = String(err.message || err);
-    setMsg(`档案读取失败：${state.profileError}`, "bad");
+    setMsg(t("wt.lineup.msg.profileFailed", { error: state.profileError }), "bad");
   }
   render();
 }

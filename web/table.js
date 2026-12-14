@@ -13,15 +13,20 @@
 import * as THREE from "three";
 import { bind } from "/vendor/simple-ui/screens/war-table.hud/war-table.hud.js";
 import { createIntentBus } from "/vendor/simple-ui/runtime/intents.js";
+import { createI18n } from "/vendor/simple-ui/screens/i18n.js";
+import { messages } from "./messages.zh-CN.js";
 
 const SCREEN_BASE = "/vendor/simple-ui/screens/war-table.hud";
 const ROUTES = { lineup: "/lineup.html", battle: "/index.html", world: "/world.html" };
 
+// 文案目录合并了 vendor 的屏幕目录：bind({ t }) 与本文件的 t 用同一个语言切换点。
+const t = createI18n(messages);
+
 // 阵型是数据而不是 HTML：屏幕按 view-model 渲染按钮，宿主只提供清单。
 const FORMATIONS = [
-  { name: "守阵 · 实测可胜", sub: "col2 rows 0/4/8", lineup: "1,0,2;2,4,2;3,8,2" },
-  { name: "均衡 · P0.5", sub: "col1/2", lineup: "1,4,1;2,2,2;3,6,2" },
-  { name: "激进 · 前压", sub: "col3", lineup: "1,4,3;2,2,3;3,6,3" },
+  { name: t("wt.table.formation.defense"), sub: "col2 rows 0/4/8", lineup: "1,0,2;2,4,2;3,8,2" },
+  { name: t("wt.table.formation.balanced"), sub: "col1/2", lineup: "1,4,1;2,2,2;3,6,2" },
+  { name: t("wt.table.formation.aggressive"), sub: "col3", lineup: "1,4,3;2,2,3;3,6,3" },
 ];
 
 // ---------- 通用状态 / 错误收集（e2e 用 __wt） ----------
@@ -73,7 +78,7 @@ const skeleton = await (await fetch(`${SCREEN_BASE}/war-table.hud.html`)).text()
 const parsed = new DOMParser().parseFromString(skeleton, "text/html");
 const root = document.importNode(parsed.body.firstElementChild, true);
 document.getElementById("screen").replaceChildren(root);
-api = bind(root, { onIntent, routes: ROUTES });
+api = bind(root, { onIntent, routes: ROUTES, t });
 
 // ---------- 适配器：领域状态 → 屏幕 (state, view-model) ----------
 function nearestGarrison() {
@@ -109,21 +114,21 @@ function deriveState() {
 function hintText(screenState) {
   switch (screenState) {
     case "loading":
-      return "正在登录，建立 world 流…";
+      return t("wt.table.hint.loading");
     case "error":
-      return `登录失败：${state.lastError}`;
+      return t("wt.table.hint.loginFailed", { error: state.lastError });
     case "stale":
-      return "流已断连，画面数据已过期；恢复前禁止下令。";
+      return t("wt.table.hint.stale");
     case "pending":
-      return "开战中，等待战报…";
+      return t("wt.table.hint.pending");
     case "settled":
-      return "战报已出。领取奖励后可继续行军。";
+      return t("wt.table.hint.settled");
     case "staging":
-      return "军团已抵达据点，选择阵型开战（9×9 格，我方左 4 列）。";
+      return t("wt.table.hint.staging");
     default:
       return state.selected
-        ? "军团已选中：点击地面下令行军（轮询确认到达后出现据点战面板）。"
-        : "登录后：点击蓝色军团 → 点击地面行军。";
+        ? t("wt.table.hint.selected")
+        : t("wt.table.hint.selectFirst");
   }
 }
 
@@ -139,7 +144,7 @@ function viewModel(screenState) {
       keyFrames: state.keyFrames || null,
     },
     profile: { gold: state.profile?.gold ?? null, exp: state.profile?.exp ?? null },
-    armies: a ? [{ name: "军团", status: a.status, pos: a.pos }] : [],
+    armies: a ? [{ name: t("wt.table.army"), status: a.status, pos: a.pos }] : [],
     errors: errors.length,
     stage: { key: near ? `stage ${near.key}` : "stage —", canEngage: engageReady() },
     formations: FORMATIONS,
@@ -185,7 +190,7 @@ function onIntent(name, payload) {
     case "nav.goto":
       break; // 真实地址由 routes 注入，保留原生跳转语义
     default:
-      log(`未处理的 intent：${name}`);
+      log(t("wt.intent.unhandled", { name }));
   }
 }
 
@@ -293,7 +298,7 @@ function handleClick(e) {
   const point = new THREE.Vector3();
   if (raycaster.ray.intersectPlane(groundPlane, point)) {
     if (!state.selected) {
-      log("先点击蓝色军团选中，再点地面下令。");
+      log(t("wt.table.log.selectFirst"));
       return;
     }
     const x = Math.round(point.x + HALF);
@@ -522,7 +527,7 @@ function startPolling() {
       state.army = data.army;
       if (before !== "idle" && data.army?.status === "idle") {
         state.marching = false;
-        log(`军团到达 (${Math.round(data.army.pos?.x)},${Math.round(data.army.pos?.y)})`);
+        log(t("wt.table.log.arrived", { x: Math.round(data.army.pos?.x), y: Math.round(data.army.pos?.y) }));
         loadArmy(false).catch(() => {});
       }
       render();
@@ -547,11 +552,11 @@ const bus = createIntentBus({
         const a = state.army;
         if (!a) return false;
         if (a.status === "marching") {
-          log("军团已在行军中。");
+          log(t("wt.table.log.marching"));
           return false;
         }
         if (a.status === "battle") {
-          log("军团在战斗中，等待结算。");
+          log(t("wt.table.log.inBattle"));
           return false;
         }
         return true;
@@ -565,7 +570,7 @@ const bus = createIntentBus({
         state.army = data.army;
         state.marching = true;
         state.marchDone = false;
-        log(`行军受理 ${payload.request_id} → (${payload.to.x},${payload.to.y}) eta=${data.eta_ms}ms`);
+        log(t("wt.table.log.marchAccepted", { requestId: payload.request_id, x: payload.to.x, y: payload.to.y, eta: data.eta_ms }));
         render();
         return { done: true, result: data };
       },
@@ -597,8 +602,8 @@ const bus = createIntentBus({
         });
         state.claimed = true;
         state.resultMsg = data.replayed
-          ? "重复领取已忽略（幂等）。"
-          : `已入账 +${data.reward?.gold ?? 0} 金 / +${data.reward?.exp ?? 0} 经验`;
+          ? t("wt.table.claim.replayed")
+          : t("wt.table.claim.done", { gold: data.reward?.gold ?? 0, exp: data.reward?.exp ?? 0 });
         if (data.profile) state.profile = data.profile;
         loadArmy(false).catch(() => {});
         return { done: true, result: data };
@@ -611,10 +616,12 @@ const bus = createIntentBus({
   },
   onError: (name, err) => {
     if (name === "battle.claim") {
-      state.resultMsg = "领取失败：" + err.message;
+      state.resultMsg = t("wt.table.claim.failed", { error: err.message });
     } else {
       state.lastError = String(err);
-      log((name === "army.march" ? "march failed: " : "开战失败：") + err.message);
+      log(name === "army.march"
+        ? "march failed: " + err.message
+        : t("wt.table.log.engageFailed", { error: err.message }));
     }
     render();
   },

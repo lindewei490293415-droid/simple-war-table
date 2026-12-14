@@ -78,6 +78,11 @@
 一次调用怎么发（路径/字段/错误语义）仍在各页的 `attempt` 里；行为与之前一致
 （`e2e/p1.ps1` 回归验证）。
 
+文案（AGENTS 规则 16）：两页的玩家可见中文全部走 `t("key")`，目录
+`web/messages.zh-CN.js`（合并 vendor 的屏幕目录；`bind(root, { t })` 与页面用同一个
+语言切换点）。`ui test:product` 的宿主模式会拦适配器里的硬编码中文——扫描逻辑在
+simple-ui 的 `src/cli/copy-scan.js`，与 `ui check` 共用。
+
 ## 下一步
 
 1. 战争桌增强：拖放/英雄池、多套阵容、城市点击详情、镜头跟随军团。
