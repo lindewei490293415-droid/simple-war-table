@@ -251,7 +251,10 @@ export function bind(root, { onIntent = () => {}, routes = {}, t = defaultT } = 
     els.replayFrame.hidden = !!replayError || skipped;
     els.replaySkip.hidden = !!replayError || skipped;
     els.replaySkipped.hidden = !skipped;
-    if (showReplay && !replayError && !skipped && data.replayUrl) els.replayFrame.src = data.replayUrl;
+    // 同一 URL 不重复赋值：状态刷新重设 src 会反复重载回放 iframe。
+    if (showReplay && !replayError && !skipped && data.replayUrl) {
+      if (els.replayFrame.getAttribute("src") !== data.replayUrl) els.replayFrame.src = data.replayUrl;
+    }
   }
 
   return { render, _STATE_VISIBLE: STATE_VISIBLE };

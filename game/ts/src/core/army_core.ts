@@ -5,6 +5,7 @@
 // battle_orch `BattleOrchSpawn` (camp 0); garrisons are camp 1. Pure functions
 // only: Node unit tests can run this file directly.
 import type { LineupUnit, SpawnUnit } from "./battle_core";
+import type { GameParams } from "./params_core";
 
 export interface Point {
     x: number;
@@ -26,37 +27,15 @@ export const PLAYER_SOURCE_BASE = 900000;
 export const GARRISON_SOURCE_BASE = 800000;
 /** Stride leaves room for slot 1..3 without colliding across roles/stages. */
 export const SOURCE_STRIDE = 4;
-export const WORLD_SIZE = 4000;
-/** worldsim `--contact-radius` default used by the P1 stack. */
-export const CONTACT_RADIUS = 10;
 
-const PLAYER_FORMATION: number[][] = [
-    [8, 12],
-    [8, 18],
-    [9, 22],
-];
-const GARRISON_FORMATION: number[][] = [
-    [19, 7],
-    [19, 13],
-    [19, 19],
-];
-
-/** P1 stage anchors: keep in sync with deploy/world/p1.initial.json cities. */
-const STAGE_ANCHORS: Point[] = [
-    { x: 2600, y: 2000 },
-    { x: 3100, y: 1200 },
-    { x: 3000, y: 3000 },
-];
-
-/** Player army home anchor (near the player's starting city). */
-export const ARMY_HOME: Point = { x: 2000, y: 2000 };
-
-/** P1 stage anchor (undefined for unknown stages). */
-export function StageAnchor(stage: number): Point | undefined {
-    if (!isInt(stage) || stage < 1 || stage > STAGE_ANCHORS.length) {
+/** P1 stage anchor (undefined for unknown stages); anchors come from params.world. */
+export function StageAnchor(stage: number, params: GameParams): Point | undefined {
+    const anchors = params.world.stage_anchors;
+    if (!isInt(stage) || stage < 1 || stage > anchors.length) {
         return undefined;
     }
-    return { x: STAGE_ANCHORS[stage - 1].x, y: STAGE_ANCHORS[stage - 1].y };
+    const a = anchors[stage - 1];
+    return { x: a.x, y: a.y };
 }
 
 /** Deterministic per-role sources: 900000 + role*4 + slot (slot 1..3). */
@@ -83,25 +62,40 @@ export function GarrisonSources(stage: number): number[] {
     return out;
 }
 
-/** Player army spawn plan (camp 0); world x/y is the army home anchor. */
-export function ArmySpawnPlan(role: number, home: Point): SpawnUnit[] {
-    return BuildSpawnPlan(PlayerArmySources(role), 0, 1, home, PLAYER_FORMATION);
+/** Player army spawn plan (camp 0); world x/y is params.world.army_home. */
+export function ArmySpawnPlan(role: number, params: GameParams): SpawnUnit[] {
+    return BuildSpawnPlan(
+        PlayerArmySources(role),
+        0,
+        1,
+        params.world.army_home,
+        params.battle.player_formation,
+        params.world.march_formation_spacing,
+    );
 }
 
 /** Garrison spawn plan (camp 1); unit ids 4..6 mirror the P0.5 enemy roster. */
-export function GarrisonSpawnPlan(stage: number, pos: Point): SpawnUnit[] {
-    return BuildSpawnPlan(GarrisonSources(stage), 1, 4, pos, GARRISON_FORMATION);
+export function GarrisonSpawnPlan(stage: number, pos: Point, params: GameParams): SpawnUnit[] {
+    return BuildSpawnPlan(
+        GarrisonSources(stage),
+        1,
+        4,
+        pos,
+        params.battle.garrison_formation,
+        params.world.march_formation_spacing,
+    );
 }
 
-/** March destination validation: integer, inside the 4000x4000 world. */
-export function ValidateMarch(to: Point): string {
+/** March destination validation: integer, inside params.world.size square. */
+export function ValidateMarch(to: Point, params: GameParams): string {
     if (to === undefined || to === null) {
         return "bad_point";
     }
     if (!isInt(to.x) || !isInt(to.y)) {
         return "bad_point";
     }
-    if (to.x < 0 || to.x > WORLD_SIZE || to.y < 0 || to.y > WORLD_SIZE) {
+    const worldSize = params.world.size;
+    if (to.x < 0 || to.x > worldSize || to.y < 0 || to.y > worldSize) {
         return "out_of_range";
     }
     return "";
@@ -121,12 +115,13 @@ export function MarchRequestIDs(requestID: string, sources: number[]): string[] 
 
 /**
  * Keep the 3-unit formation while marching: the k-th unit aims at `to` shifted
- * down by 40 world units, so the army does not collapse onto one point.
+ * down by world.march_formation_spacing, so the army does not collapse onto one point.
  */
-export function MarchTargets(to: Point, count: number): Point[] {
+export function MarchTargets(to: Point, count: number, params: GameParams): Point[] {
     const out: Point[] = [];
+    const spacing = params.world.march_formation_spacing;
     for (let i = 0; i < count; i++) {
-        out.push({ x: to.x, y: to.y + i * 40 });
+        out.push({ x: to.x, y: to.y + i * spacing });
     }
     return out;
 }
@@ -294,6 +289,7 @@ function BuildSpawnPlan(
     firstUnitID: number,
     anchor: Point,
     formation: number[][],
+    spacing: number,
 ): SpawnUnit[] {
     const out: SpawnUnit[] = [];
     for (let i = 0; i < sources.length; i++) {
@@ -302,7 +298,7 @@ function BuildSpawnPlan(
             camp: camp,
             unitId: firstUnitID + i,
             x: anchor.x,
-            y: anchor.y + i * 40,
+            y: anchor.y + i * spacing,
             gx: formation[i][0],
             gy: formation[i][1],
             hp: 100,

@@ -96,6 +96,9 @@ worldsim ── --out world.live.json ──► gateway --world-data --world-rel
 | POST | `/api/march` | `{role, request_id, to:{x,y}}` | `{ok, request_id, sources, eta_ms, army}` |
 | GET | `/api/army/events` | `?role=&since=` | `{ok, events, next_seq, army}` |
 | POST | `/api/engage` | `{role, request_id, stage, lineup:[3]}` | 复用 P0.5 的 `report/reward/skrp/play/profile` |
+| GET | `/api/params` | —（campaign `CampaignParams`） | `{ok, source, file, reloads, loaded_ms, params}`（D1 当前参数） |
+| POST | `/api/params/reload` | `{}`（campaign `CampaignParamsReload`） | 热重载 `content/params.json`，失败 409 保留旧值 |
+| POST | `/api/profile/reset` | `{role}`（campaign `CampaignReset`） | 调试 F6：`{ok, role}` |
 
 错误：`409 busy`（军团在战斗/已行军）、`400 bad_request`、`504 pending`
 （同 `request_id` 重试，沿用 D18）。
@@ -111,6 +114,8 @@ worldsim ── --out world.live.json ──► gateway --world-data --world-rel
 | `ARMY_ENGAGE` | `role\|rid\|stage\|lineup` | `Deploy` → `BattleOrchStart` 6 source → 等战报（已完成） |
 | `ARMY_RESET` | `role` | 清 army/garrisons 记账（不删除 worldsim 单位） |
 | `GARRISON_ENSURE` | `role\|stage` | 幂等投影据点守军 |
+| `CAMPAIGN_PARAMS` | — | 当前参数 + `source/file/reloads/loaded_ms` |
+| `CAMPAIGN_PARAMS_RELOAD` | — | 重读 `campaign_params_file` 并校验（失败保留旧值） |
 
 > `ARMY_ENSURE` 只在军团首次创建时投影（之后行军会改变位置，重发 home 载荷会撞
 > worldsim `request_conflict`）；守军 `defeated=true` 或在战斗中时跳过重投影。
@@ -265,6 +270,7 @@ ssh -N -L 21039:127.0.0.1:21039 -p 1000 -i D:/ssh_key/id_rsa root@127.0.0.1
 | P1.2 | 上游 `BattleOrchDeploy`（U2）；campaign `ARMY_ENGAGE`；BFF `/api/engage`；`battle_orch_auto_encounter=0`（C1） | 已完成：5 场 6v6 + 幂等 + 首胜清据点 |
 | P1.3 | `web/` Three.js 战争桌（城市/据点/军团/相机/点选/下令）+ `e2e/table_check.mjs` | 已完成：分类 army3/city6/npc3/garrison3、engage 900050 胜、console 零错误 |
 | P1.4 | `e2e/p1.ps1` 一键回路 + 截图 | 已完成：`[WT-P1] PASS`（浏览器 900063；API 900064） |
+| P1.8 | D1 参数外置（`content/params.json` + `params_core` + campaign/BFF 热重载）+ D2 `?debug=1` 覆盖层/F1~F6/阶段耗时/自动截图钩子 | 已完成：单测 33/33；`e2e/p1.ps1` PASS（table 900100 / lineup 900101 / 热重载 PID 不变） |
 
 ### 跨仓任务
 

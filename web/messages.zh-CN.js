@@ -13,6 +13,18 @@ export const messages = {
   "wt.intent.unhandled": "未处理的 intent：{name}",
   "wt.waited": "已等待 {seconds}s",
 
+  // ---- 调试模式（?debug=1） ----
+  "wt.debug.entityMode": "实体调试标签：{mode}",
+  "wt.debug.noReplay": "当前没有可控制的回放。",
+  "wt.debug.replayMode": "回放调试：{mode}",
+  "wt.debug.settled": "调试：已跳到结算测试态（不落账）。",
+  "wt.debug.noTarget": "没有可进军的据点。",
+  "wt.debug.marchToStage": "调试：向据点 {stage} 下令行军。",
+  "wt.debug.paramsReloaded": "参数已重载（reloads={reloads}）。",
+  "wt.debug.paramsReloadFailed": "参数重载失败：{error}",
+  "wt.debug.profileReset": "档案已重置（role={role}）。",
+  "wt.debug.profileResetFailed": "档案重置失败：{error}",
+
   // ---- table.js（战争桌） ----
   // L1 世界域名牌（docs/18 S4；D3-b 短期按实体事实映射，worldsim name_key 落地后替换）
   "wt.world.name.army": "军团",

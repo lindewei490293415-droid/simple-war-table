@@ -32,12 +32,14 @@ $SshHost = "127.0.0.1"
 $SshPort = 1000
 $SshKey = "D:/ssh_key/id_rsa"
 $SshArgs = @("-n", "-i", $SshKey, "-p", "$SshPort", "-o", "StrictHostKeyChecking=accept-new", "-o", "ConnectTimeout=10")
+$ScpArgs = @("-i", $SshKey, "-P", "$SshPort", "-o", "StrictHostKeyChecking=accept-new", "-o", "ConnectTimeout=10")
 $Remote = "/app/simple-server"
 # Must match biz_token in deploy/config/campaign.ini (P1.5 biz gRPC payload auth).
 $CampaignToken = "wt-dev-token-1"
 $script:Started = @()
 $script:Mode = "browser"
 $script:Api = $null
+$script:HotReload = $null
 
 function Step([string]$Text) { Write-Host "==> $Text" -ForegroundColor Cyan }
 function Fail([string]$Text) { throw $Text }
@@ -278,14 +280,16 @@ function Invoke-Browser([int]$X, [int]$Y) {
     $jsonPath = Join-Path $Root "build/e2e/table.json"
     $shotPath = Join-Path $Root "build/e2e/table.png"
     $logPath = Join-Path $Root "build/e2e/table.log"
+    $shotsDir = Join-Path $Root "build/e2e/shots/table"
     Remove-Item -Force $logPath -ErrorAction SilentlyContinue
+    Remove-Item -Recurse -Force $shotsDir -ErrorAction SilentlyContinue
     # node 的 UTF-8 输出经 WinPS 5.1 管道偶发乱码：先落 UTF-8 日志（--log），再按 UTF-8 回放。
     # $ErrorActionPreference=Stop 会把 native stderr 变成终止错误，这里临时放宽并丢弃原始输出。
     $prevEap = $ErrorActionPreference
     $ErrorActionPreference = "Continue"
     try {
         & node (Join-Path $Root "e2e/table_check.mjs") --base $BaseUrl --stage-x $X --stage-y $Y `
-            --json-out $jsonPath --log $logPath --screenshot $shotPath 2>&1 | Out-Null
+            --json-out $jsonPath --log $logPath --screenshot $shotPath --shots-dir $shotsDir 2>&1 | Out-Null
     } finally {
         $ErrorActionPreference = $prevEap
     }
@@ -302,6 +306,11 @@ function Invoke-Browser([int]$X, [int]$Y) {
     Assert-True ([int]$s.counts.total -ge 15) "table entities < 15 ($($s.counts.total))"
     Assert-True ([int]$s.lit -gt 0) "table canvas empty (lit=$($s.lit))"
     Assert-True ([int]$s.battleId -gt 0) "table battleId missing"
+    Assert-True ($null -ne $s.timings) "table timings missing"
+    Assert-True ([int]$s.timings.elapsedMs -gt 0) "table elapsedMs missing"
+    Assert-True ([int]$s.timings.elapsedMs -le 180000) "table first session > 180s ($($s.timings.elapsedMs)ms)"
+    Assert-True ($null -ne $s.timings.waits -and [int]$s.timings.waits.battleMs -gt 0) "table battle wait missing"
+    Assert-True ($null -ne $s.timings.waits -and [int]$s.timings.waits.marchMs -gt 0) "table march wait missing"
     return $s
 }
 
@@ -334,6 +343,54 @@ function Invoke-LineupCheck() {
     Assert-True ([int]$s.frames -gt 0) "lineup frames empty"
     Assert-True ([int]$s.battleId -gt 0) "lineup battleId missing"
     return $s
+}
+
+function Invoke-ParamsHotReloadCheck() {
+    Step "params hot reload check (/api/params + /api/params/reload)"
+    $before = Invoke-Api "Get" "/api/params"
+    Assert-True ($before.ok -eq $true) "GET /api/params not ok"
+    Assert-Eq $before.source "file" "params source"
+    $origTick = [int]$before.params.limits.pending_tick_ms
+    $variantTick = $origTick + 111
+    $pidBefore = (("" + ((Invoke-Ssh "pgrep -f '[c]onfig/campaign.ini' | head -1") | Select-Object -Last 1)).Trim())
+    Assert-True ($pidBefore -ne "") "campaign pid missing"
+
+    $raw = Get-Content -Raw -Encoding UTF8 (Join-Path $Root "content/params.json") | ConvertFrom-Json
+    $raw.limits.pending_tick_ms = $variantTick
+    $variantPath = Join-Path $Root "build/e2e/params.hot.json"
+    New-Item -ItemType Directory -Force -Path (Split-Path -Parent $variantPath) | Out-Null
+    [IO.File]::WriteAllText($variantPath, ($raw | ConvertTo-Json -Depth 12), (New-Object System.Text.UTF8Encoding($false)))
+
+    Invoke-Ssh "cp -f $Remote/config/params.json $Remote/config/params.json.e2e-bak"
+    try {
+        Push-Location $Root
+        try {
+            & scp @ScpArgs "build/e2e/params.hot.json" "root@$SshHost`:$Remote/config/params.json"
+            if ($LASTEXITCODE -ne 0) { Fail "scp params.hot.json failed" }
+        } finally {
+            Pop-Location
+        }
+        $reloaded = Invoke-Api "Post" "/api/params/reload" @{}
+        Assert-True ($reloaded.ok -eq $true) "POST /api/params/reload not ok"
+        Assert-Eq ([int]$reloaded.params.limits.pending_tick_ms) $variantTick "hot reload pending_tick_ms"
+        Assert-True ([int]$reloaded.reloads -gt [int]$before.reloads) "hot reload reloads not incremented"
+        $pidAfter = (("" + ((Invoke-Ssh "pgrep -f '[c]onfig/campaign.ini' | head -1") | Select-Object -Last 1)).Trim())
+        Assert-Eq $pidAfter $pidBefore "campaign restarted during hot reload"
+        $script:HotReload = [ordered]@{
+            pendingTickMs = $variantTick
+            reloads = [int]$reloaded.reloads
+            pid = $pidAfter
+            pidUnchanged = $true
+        }
+        Write-Host "    hot reload ok: pending_tick_ms $origTick -> $variantTick, reloads=$($reloaded.reloads), pid=$pidAfter (unchanged)"
+    } finally {
+        Invoke-Ssh "cp -f $Remote/config/params.json.e2e-bak $Remote/config/params.json; rm -f $Remote/config/params.json.e2e-bak"
+    }
+    $restored = Invoke-Api "Post" "/api/params/reload" @{}
+    Assert-True ($restored.ok -eq $true) "POST /api/params/reload (restore) not ok"
+    Assert-Eq ([int]$restored.params.limits.pending_tick_ms) $origTick "params restore pending_tick_ms"
+    $script:HotReload.restored = $true
+    Write-Host "    params restored: pending_tick_ms=$($restored.params.limits.pending_tick_ms) reloads=$($restored.reloads)"
 }
 
 function Invoke-ApiLoop() {
@@ -481,6 +538,8 @@ function Run-Main() {
         }
     }
 
+    Invoke-ParamsHotReloadCheck
+
     $profile = Invoke-Api "Get" "/api/profile?role=$Role"
     Assert-True $profile.ok "profile not ok"
     $frames = 0
@@ -501,6 +560,7 @@ function Run-Main() {
         api = $script:Api
         browser = $browser
         lineup = $lineupResult
+        hotReload = $script:HotReload
         at = (Get-Date).ToString("o")
     }
     $outDir = Join-Path $Root "build/e2e"

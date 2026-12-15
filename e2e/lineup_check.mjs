@@ -27,6 +27,7 @@ const jsonOut = arg("json-out", "");
 const logPath = arg("log", "");
 const timeoutMs = Number(arg("timeout", 120000));
 const MEASURE = argv.includes("--measure");
+const DEBUG_UI = !argv.includes("--no-debug");
 
 const BROWSERS = [
     process.env.WT_BROWSER,
@@ -64,7 +65,7 @@ const child = spawn(browser, [
     `--remote-debugging-port=${port}`,
     "--window-size=1360,860",
     `--user-data-dir=${userDir}`,
-    `${base}/lineup.html?t=${Date.now()}`,
+    `${base}/lineup.html${DEBUG_UI ? "?debug=1&t=" : "?t="}${Date.now()}`,
 ], { stdio: "ignore", windowsHide: true });
 
 function cleanup(code) {
@@ -174,6 +175,18 @@ async function main() {
     ok("英雄卡 3 张");
     await waitFor("document.querySelector('[data-ui=\"lineup.profile.gold\"]').textContent !== '—'", "档案加载（/api/profile）", 30000);
     ok("档案加载 " + (await evaluate("document.querySelector('[data-ui=\"lineup.profile.role\"]').textContent")));
+    if (DEBUG_UI) {
+        await waitFor(
+            `(() => {
+              const el = document.querySelector('[data-ui="wt.debug"]');
+              if (!el || el.hidden) return false;
+              return /timings/.test(el.textContent) && /params/.test(el.textContent) && /errors/.test(el.textContent);
+            })()`,
+            "布阵页调试覆盖层",
+            10000,
+        );
+        ok("布阵页调试覆盖层已渲染");
+    }
 
     // 开战（默认 3 个单位已上阵）
     await waitFor("document.querySelector('[data-ui=\"lineup.engage.start\"]') && !document.querySelector('[data-ui=\"lineup.engage.start\"]').disabled", "开战按钮可用", 15000);
@@ -216,6 +229,16 @@ async function main() {
     const claimMsg = await evaluate("document.querySelector('[data-ui=\"lineup.result.claimMsg\"]').textContent");
     if (!claimMsg || /失败/.test(claimMsg)) fail(`claimMsg="${claimMsg}"`);
     ok("领奖 " + claimMsg);
+
+    const timings = DEBUG_UI ? JSON.parse(await evaluate("JSON.stringify(window.__lineup.timings)")) : null;
+    if (timings) {
+        for (const name of ["page_start", "params_loaded", "ready", "profile_loaded", "report", "claim_done"]) {
+            if (!(name in (timings.stages || {}))) fail(`布阵页阶段时间戳缺失：${name}`);
+        }
+        ok(`布阵页阶段耗时 total=${timings.elapsedMs}ms wait=${timings.waitMs}ms battle=${timings.waits.battleMs}ms claim=${timings.waits.claimMs}ms`);
+        if (!(timings.elapsedMs > 0 && timings.elapsedMs <= 180000)) fail(`布阵页耗时超阈值：${timings.elapsedMs}`);
+        if (!(timings.waits && timings.waits.battleMs > 0)) fail(`布阵页 battle 等待未记录：${JSON.stringify(timings.waits)}`);
+    }
 
     const realErrors = pageErrors.filter((e) => !/Failed to load resource/.test(e));
     if (realErrors.length) for (const e of realErrors) fail(e);
@@ -315,6 +338,8 @@ async function main() {
             reward,
             claim: claimMsg,
             frame,
+            timings,
+            debug: DEBUG_UI,
             screenshot: screenshot || "",
             ok: problems.length === 0,
         };

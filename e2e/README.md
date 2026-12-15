@@ -218,6 +218,29 @@ powershell -NoProfile -File e2e\p1.ps1 -Rebuild        # 先重编 overlay/二�
 - 实测 `e2e/p1.ps1` PASS：table 900094（胜/评级 B/163 帧）、lineup 900095（败/评级 C/80 帧），
   `[WT-P1] PASS gold=1500 exp=460`。
 
+## D1/D2 验收（2026-12-15）
+
+- 单测：`node --test game/ts/test/*.test.mjs e2e/*.test.mjs` → 33/33：
+  core（battle/army/params 校验与默认值一致）+ `world_projection.test.mjs` +
+  `debug_params.test.mjs`（web 兜底参数与 `content/params.json` 一致、阶段记录器精度与等待占比）。
+- `e2e/table_check.mjs` 默认以 `?debug=1` 启动（`--no-debug` 回玩家模式）：
+  断言调试覆盖层（FPS/entities/L1/timings/errors）、F1 实体标签、F2 回放 slow→step→normal、
+  F3 结算测试态（synthetic）、F4 一键进军据点、F5 热重载（reloads 递增）、
+  F6 重置档案（role 26046 gold=0）、阶段时间戳齐全且首场 ≤ 180s、等待/操作占比合法；
+  `--shots-dir` 在 `ready/march_arrived/report/claim_done` 阶段自动截图
+  （`build/e2e/shots/table/01-ready.png … 04-claim_done.png`）。
+- `e2e/lineup_check.mjs` 默认 `?debug=1`：断言布阵页覆盖层与 `window.__lineup.timings`
+  （battle/claim 等待、total ≤ 180s）。
+- `e2e/p1.ps1` 新增 `Invoke-ParamsHotReloadCheck`：把容器 `config/params.json` 的
+  `limits.pending_tick_ms` 改 +111 → `POST /api/params/reload` → 断言 `/api/params` 生效、
+  reloads 递增、campaign PID 不变 → 恢复并再次 reload。
+- 实测（2026-12-15）：
+  - table 900100（战败/评级 C/145 帧）：`阶段耗时 total=46765ms wait=31162ms action=15603ms ratio=0.666`，
+    F1/F2(idx 5→6/145)/F5(reloads=8)/F6/F4(stage=1)/F3 全 PASS，console/资源零错误；
+  - lineup 900101（胜/评级 A/108 帧）：`布阵页阶段耗时 total=15282ms wait=13855ms`；
+  - 热重载：`pending_tick_ms 1000 → 1111, reloads=9, pid 不变`，恢复后 `1000, reloads=10`；
+  - `[WT-P1] PASS role=26045 stage=1 battle=900100 frames=145 units=6 gold=1760 exp=540`。
+
 ## 手段
 
 - 复用上游：`simple-battle-go/scripts/e2e-replay.ps1`（录制+转码+页面检查）、
@@ -227,5 +250,5 @@ powershell -NoProfile -File e2e\p1.ps1 -Rebuild        # 先重编 overlay/二�
 
 ## 下一步
 
-1. P1.5：BFF→campaign 改正式服务 API（偿还 21038 调试控制台，D16）。
+1. C1 风险选择 / C4 防挫败 / C3 三关重排 / C2 轻量消费出口 / C5 挑战（docs/09）。
 2. e2e 增加「服务重启后档案恢复」与浏览器 console 全量收集。

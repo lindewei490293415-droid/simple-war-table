@@ -117,6 +117,17 @@ powershell -NoProfile -File deploy\p1.ps1 -Action army     # ENSURE -> MARCH -> 
 - 世界重置后：军团/守军 bookkeeping 仍在 Mongo；`ARMY_RESET 26045` →
   `GET /api/army?ensure=1` 重新投影（`p1.ps1 -Action all -Reset` 不清 Mongo）。
 
+## D1 参数同步（2026-12-15）
+
+- `deploy/dev.ps1 -Action sync|all` 会把 `content/params.json` 同步到容器
+  `/app/simple-server/config/params.json`；`deploy/config/campaign.ini` 新增
+  `campaign_params_file`（原 `campaign_result_wait` 迁入参数文件
+  `limits.battle_result_wait_sec`，默认 60s）。
+- 运行中改参数：先同步/覆盖文件，再 `POST http://127.0.0.1:18080/api/params/reload`
+  （campaign `CAMPAIGN_PARAMS_RELOAD`），无需重启 campaign 或重编 overlay；
+  `e2e/p1.ps1` 的 `Invoke-ParamsHotReloadCheck` 自动验证并恢复。
+- 详细字段与校验见 `content/README.md` 与 `docs/04-handover.md` §1 item 20。
+
 ## 待实现
 
 1. P1.4：`e2e/p1.ps1` 一键回路（起全栈 → 行军 → engage → 战争桌断言 → 截图）。

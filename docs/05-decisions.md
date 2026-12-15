@@ -139,7 +139,7 @@
 
 ## D18 · 开战结果同步等待 + 同 request_id 轮询
 
-- **决策**：`POST /api/battle/start` 同步等战报，campaign 最长 `campaign_result_wait=60s`；
+- **决策**：`POST /api/battle/start` 同步等战报，campaign 最长 `limits.battle_result_wait_sec`（默认 60s，D1 起在 `content/params.json`）；
   超时/待定返回 504 `{code:"pending",battle_id}`，客户端用**同一 request_id** 重试
   （campaign 按 request_id 幂等，已结算则直接返回原战报）。
 - **理由**：6v6 帧数波动大（实测 80~216 帧，216 帧约 22s），原 20s 上限会误报失败；
@@ -178,3 +178,18 @@
   battle_orch 权威，状态机可能覆盖。
 - **替代**：每场重新 spawn（source 泄漏/世界单位增长）；阵型固定（失去 9×9，否）。
 - **状态**：accepted（2026-12-03）；上游任务 U2（P1.2）。
+
+## D22 · 运行时参数源 = content/params.json；调试观测归 ?debug=1（D1/D2）
+
+- **背景**：`docs/09-demo-review.md` P22（参数硬编码）/ P23（缺调试模式与耗时观测）。
+- **决策**：
+  - `content/params.json`（schema_version=1）是奖励/阵型/敌方/锚点/阈值/时序的唯一真源；
+    `params_core.ts::NormalizeParams` 严格校验；campaign 启动加载，`POST /api/params/reload`
+    热重载（失败保留旧值），BFF `/api/params` 透传；web 启动与 F5 读取。
+  - 调试能力由宿主在 `?debug=1` 挂载（覆盖层/F1~F6/阶段时间戳），不改变玩家模式 UI；
+    F4 受路线 2 约束（worldsim 管位置）走真实 `orderMarch` 到最近未攻破据点。
+  - 阶段耗时口径：wait = march + battle + claim（等世界/服务器），action = elapsed - wait；
+    写入 `window.__wt.timings` / `window.__lineup.timings` 供 e2e 设阈值。
+- **影响**：新增参数先改 `DEFAULT_PARAMS` + `content/params.json` + 单测；`world.size` 等
+  几何参数热重载后需刷新页面，其余时序/阵型/奖励在运行中生效。
+- **状态**：accepted（2026-12-15）；已实现并 e2e 验证（`docs/04-handover.md` §1 item 20）。

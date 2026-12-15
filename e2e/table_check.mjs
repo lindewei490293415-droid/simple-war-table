@@ -33,6 +33,10 @@ const jsonOut = arg("json-out", "");
 // piping node stdout: multi-byte chars can split across read chunks).
 const logPath = arg("log", "");
 const timeoutMs = Number(arg("timeout", 90000));
+// D2 auto screenshot hook: capture at stage timestamps into this dir.
+const shotsDir = arg("shots-dir", "");
+// Debug overlay/hotkeys are part of the D2 gate; --no-debug loads player mode.
+const DEBUG_UI = !argv.includes("--no-debug");
 
 const BROWSERS = [
     process.env.WT_BROWSER,
@@ -71,7 +75,7 @@ const child = spawn(browser, [
     `--remote-debugging-port=${port}`,
     "--window-size=1360,860",
     `--user-data-dir=${userDir}`,
-    `${base}/table.html?t=${Date.now()}`,
+    `${base}/table.html${DEBUG_UI ? "?debug=1&t=" : "?t="}${Date.now()}`,
 ], { stdio: "ignore", windowsHide: true });
 
 function cleanup(code) {
@@ -110,6 +114,25 @@ async function evaluate(expression) {
         throw new Error(r.exceptionDetails.text || JSON.stringify(r.exceptionDetails));
     }
     return r.result ? r.result.value : undefined;
+}
+
+async function dispatchKey(code) {
+    await evaluate(
+        `window.dispatchEvent(new KeyboardEvent("keydown", { code: ${JSON.stringify(code)}, key: ${JSON.stringify(code)}, bubbles: true, cancelable: true }))`,
+    );
+}
+
+const shots = [];
+async function captureStage(name) {
+    if (!shotsDir) return;
+    const shot = await send("Page.captureScreenshot", { format: "png" });
+    const file = resolve(shotsDir, `${String(shots.length + 1).padStart(2, "0")}-${name}.png`);
+    mkdirSync(dirname(file), { recursive: true });
+    writeFileSync(file, Buffer.from(shot.data, "base64"));
+    const at = await evaluate(
+        `(window.__wt.timings && window.__wt.timings.stages && window.__wt.timings.stages[${JSON.stringify(name)}]) ?? null`,
+    );
+    shots.push({ name, file, at });
 }
 
 async function waitFor(expr, what, timeout = timeoutMs) {
@@ -176,6 +199,19 @@ async function main() {
 
     await waitFor("window.__wt && window.__wt.ready === true", "战争桌初始化", 30000);
     ok("页面初始化完成（__wt.ready）");
+    if (DEBUG_UI) {
+        await waitFor(
+            `(() => {
+              const el = document.querySelector('[data-ui="wt.debug"]');
+              if (!el || el.hidden) return false;
+              const t = el.textContent;
+              return /FPS/.test(t) && /entities/.test(t) && /L1/.test(t) && /timings/.test(t) && /errors/.test(t);
+            })()`,
+            "调试覆盖层（FPS/帧时/实体/L1/耗时/错误）",
+            15000,
+        );
+        ok("调试覆盖层已渲染");
+    }
 
     // 登录 + 世界流 + 实体分类
     await waitFor(
@@ -218,6 +254,7 @@ async function main() {
     );
     const l1Stats = await evaluate("JSON.stringify(window.__wt.l1.stats())");
     ok("L1 世界名牌已绘制 " + l1Stats);
+    await captureStage("ready");
 
     const armyLabelsExpr = `(() => {
       const vm = window.__wt.worldVm;
@@ -296,6 +333,30 @@ async function main() {
         10000,
     );
     ok("到达演出已触发 " + (await evaluate("JSON.stringify(window.__wt.fx)")));
+    await captureStage("march_arrived");
+
+    if (DEBUG_UI) {
+        await dispatchKey("F1");
+        await waitFor(
+            "window.__wt.debugState && window.__wt.debugState.entityDebug === true && window.__wt.debugState.entityDebugSprites > 0",
+            "F1 实体/标签调试",
+            10000,
+        );
+        const sprites = await evaluate("window.__wt.debugState.entityDebugSprites");
+        await dispatchKey("F1");
+        await waitFor("window.__wt.debugState && window.__wt.debugState.entityDebug === false", "F1 关闭实体调试标签", 10000);
+        ok(`F1 实体/标签调试切换正常（sprites=${sprites}）`);
+
+        const reloads0 = await evaluate("window.__wt.paramsMeta.reloads");
+        await dispatchKey("F5");
+        await waitFor(
+            `window.__wt.debugState && window.__wt.debugState.lastHotkey === "F5"
+             && window.__wt.paramsMeta.reloads > ${Number(reloads0)} && !window.__wt.paramsMeta.error`,
+            "F5 热重载参数",
+            10000,
+        );
+        ok(`F5 参数热重载 reloads=${await evaluate("window.__wt.paramsMeta.reloads")}`);
+    }
 
     // G3：军团名牌跟随到达位置（gateway world 流 1s reload，需等待 view-model 追上）
     await waitFor(
@@ -336,6 +397,7 @@ async function main() {
         120000,
     );
     const verdict = await evaluate("document.querySelector('[data-ui=\"hud.result.verdict\"]').textContent");
+    const grade = await evaluate("window.__wt.state.report?.grade || ''");
     const battleId = await evaluate("document.querySelector('[data-ui=\"hud.result.battle\"]').textContent");
     const frames = await evaluate("document.querySelector('[data-ui=\"hud.result.frames\"]').textContent");
     const units = await evaluate("document.querySelector('[data-ui=\"hud.result.units\"]').textContent");
@@ -347,6 +409,35 @@ async function main() {
         const replayError = await evaluate("window.__wt.state.replayError || ''");
         fail(`battle3d iframe 未嵌入（replay_error=${replayError || "无"} src=${iframeSrc || "空"}）`);
     }
+    await captureStage("report");
+    if (DEBUG_UI) {
+        await waitFor(
+            "(() => { const f = document.querySelector('[data-ui=\"hud.replay.stage\"]'); const w = f && f.contentWindow; return !!(w && w.__b3dReady); })()",
+            "battle3d 回放就绪",
+            30000,
+        );
+        await evaluate(`(() => {
+          const w = document.querySelector('[data-ui="hud.replay.stage"]').contentWindow;
+          const s = window.__wt.debugSnapshot().replay;
+          w.__b3d.setFrame(Math.min(5, (s && s.frames ? s.frames : 6) - 1));
+        })()`);
+        await dispatchKey("F2");
+        await waitFor("window.__wt.debugState && window.__wt.debugState.replayMode === 'slow'", "F2 回放慢速", 10000);
+        await sleep(150);
+        const slowState = JSON.parse(await evaluate("JSON.stringify(window.__wt.debugSnapshot().replay)"));
+        if (!slowState || slowState.speed !== 0.5) fail(`F2 慢速未生效 speed=${slowState && slowState.speed}`);
+        else ok(`F2 回放慢速 0.5×（idx=${slowState.idx}/${slowState.frames}）`);
+        await dispatchKey("F2");
+        await waitFor("window.__wt.debugState && window.__wt.debugState.replayMode === 'step'", "F2 回放单帧", 10000);
+        const stepState = JSON.parse(await evaluate("JSON.stringify(window.__wt.debugSnapshot().replay)"));
+        if (!stepState || stepState.playing !== false) fail(`F2 单帧未暂停 playing=${stepState && stepState.playing}`);
+        else if (!(stepState.idx >= slowState.idx)) fail(`F2 单帧未前进 idx=${stepState.idx} < ${slowState.idx}`);
+        else ok(`F2 单帧步进（idx=${stepState.idx}/${stepState.frames}）`);
+        await dispatchKey("F2");
+        await waitFor("window.__wt.debugState && window.__wt.debugState.replayMode === 'normal'", "F2 回放恢复正常", 10000);
+        ok("F2 回放控制 slow→step→normal 切换正常");
+    }
+
     // B4：跳过回放不影响结果/领奖；跳过 after 播放器已嵌入（上面已断言 src）。
     await evaluate("document.querySelector('[data-ui=\"hud.replay.skip\"]').click()");
     await waitFor(
@@ -373,6 +464,53 @@ async function main() {
     ok("领奖 " + claimMsg);
     await waitFor("window.__wt.fx && window.__wt.fx.toasts > 0", "领奖飘字已触发", 10000);
     ok("领奖飘字已触发 " + (await evaluate("JSON.stringify(window.__wt.fx)")));
+    await captureStage("claim_done");
+
+    if (DEBUG_UI) {
+        const timings = JSON.parse(await evaluate("JSON.stringify(window.__wt.timings)"));
+        const requiredStages = [
+            "page_start", "params_loaded", "ready", "login_done", "world_connected", "first_frame",
+            "march_ordered", "march_arrived", "engage_ordered", "report", "claim_ordered", "claim_done",
+        ];
+        for (const name of requiredStages) {
+            if (!(name in (timings.stages || {}))) fail(`阶段时间戳缺失：${name}`);
+        }
+        ok(`阶段耗时 total=${timings.elapsedMs}ms wait=${timings.waitMs}ms action=${timings.actionMs}ms ratio=${timings.waitRatio} stages=${Object.keys(timings.stages || {}).join(",")}`);
+        if (!(timings.elapsedMs > 0 && timings.elapsedMs <= 180000)) fail(`首场耗时超出 0..180000ms：${timings.elapsedMs}`);
+        if (!(timings.waits && timings.waits.battleMs > 0)) fail(`battle 等待未记录：${JSON.stringify(timings.waits)}`);
+        if (!(timings.waits && timings.waits.marchMs > 0)) fail(`march 等待未记录：${JSON.stringify(timings.waits)}`);
+        if (!(timings.waitMs > 0 && timings.actionMs >= 0 && timings.waitRatio >= 0 && timings.waitRatio <= 1)) {
+            fail(`等待占比非法 wait=${timings.waitMs} action=${timings.actionMs} ratio=${timings.waitRatio}`);
+        }
+
+        // F6 重置档案：用独立 role 验证，避免影响主流程 profile。
+        await evaluate("window.__wt.debugRole = 26046");
+        await dispatchKey("F6");
+        await waitFor(
+            `window.__wt.debugState && window.__wt.debugState.lastHotkey === "F6" && window.__wt.debugState.lastResetRole === 26046`,
+            "F6 重置档案",
+            15000,
+        );
+        const profRes = await fetch(`${base}/api/profile?role=26046`);
+        const prof = await profRes.json();
+        if (!prof.ok || Number(prof.profile && prof.profile.gold) !== 0) {
+            fail(`F6 档案未重置 role=26046 gold=${prof.profile && prof.profile.gold}`);
+        } else {
+            ok("F6 重置档案（role=26046 gold=0）");
+        }
+
+        // F4 一键进军最近未攻破据点（worldsim 权威位置，走真实行军）。
+        await waitFor("window.__wt.state.army && window.__wt.state.army.status === 'idle'", "领奖后军团空闲", 30000);
+        await dispatchKey("F4");
+        await waitFor(
+            `!!(window.__wt.debugState && window.__wt.debugState.lastHotkey === "F4"
+             && window.__wt.debugState.lastMarch && window.__wt.debugState.lastMarch.stage)`,
+            "F4 传送军团到据点",
+            10000,
+        );
+        const march = JSON.parse(await evaluate("JSON.stringify(window.__wt.debugState.lastMarch)"));
+        ok(`F4 一键进军据点 stage=${march.stage} (${march.x},${march.y})`);
+    }
 
     const realErrors = pageErrors.filter((e) => !/Failed to load resource/.test(e));
     if (realErrors.length) {
@@ -405,6 +543,21 @@ async function main() {
         ok(`截图 ${resolve(screenshot)}`);
     }
 
+    if (DEBUG_UI) {
+        // F3 跳到结算测试态（纯客户端 synthetic 战报，不落账）；放在最终截图之后，
+        // 避免覆盖真实战报的验收截图。
+        await dispatchKey("F3");
+        await waitFor(
+            `window.__wt.state.report && window.__wt.state.report.synthetic === true
+             && !document.querySelector('[data-ui="hud.result"]').hidden`,
+            "F3 跳到结算测试态",
+            10000,
+        );
+        const v3 = await evaluate("document.querySelector('[data-ui=\"hud.result.verdict\"]').textContent");
+        if (!v3.includes("评级")) fail(`F3 结算测试态缺评级：${v3}`);
+        else ok("F3 跳到结算测试态（synthetic，不落账）");
+    }
+
     if (jsonOut) {
         const summary = {
             battleId: Number(battleId),
@@ -423,7 +576,10 @@ async function main() {
             },
             audio: JSON.parse(String(audioStats)),
             fx: JSON.parse(String(await evaluate("JSON.stringify(window.__wt.fx || {})"))),
-            grade: await evaluate("window.__wt.state.report?.grade || ''"),
+            grade: grade,
+            timings: DEBUG_UI ? JSON.parse(String(await evaluate("JSON.stringify(window.__wt.timings)"))) : null,
+            shots: shots.map((s) => s.file),
+            debug: DEBUG_UI,
             ok: problems.length === 0,
         };
         mkdirSync(dirname(resolve(jsonOut)), { recursive: true });

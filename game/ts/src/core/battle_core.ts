@@ -1,5 +1,6 @@
 // Pure 6v6 campaign plan and battle report summary.
 // No skynet/DB imports: Node unit tests can run this file directly.
+import type { GameParams } from "./params_core";
 export interface SpawnUnit {
     source: number;
     camp: number;
@@ -83,26 +84,14 @@ export interface BattleReward {
     exp: number;
 }
 
-/** 我方 1~3 号单位的世界锚点（阵型只改 gx/gy，不改行军位置）。 */
-const PLAYER_ANCHORS: number[][] = [
-    [1200, 1800],
-    [1200, 2000],
-    [1300, 2200],
-];
-/** 敌方 4~6 号单位的锚点（与 P0.4 固定 6v6 一致）。 */
-const ENEMY_ANCHORS: number[][] = [
-    [2800, 1800],
-    [2800, 2000],
-    [2700, 2200],
-];
-
-/** 敌方固定阵型：右半场一列，给 P0 一个可复现的对手。 */
-export function BuildEnemyLineup(): LineupUnit[] {
-    return [
-        { unitId: 4, row: 2, col: 6 },
-        { unitId: 5, row: 4, col: 6 },
-        { unitId: 6, row: 6, col: 6 },
-    ];
+/** 敌方阵型由参数提供（content/params.json 的 battle.enemy_lineup）。 */
+export function BuildEnemyLineup(params: GameParams): LineupUnit[] {
+    const out: LineupUnit[] = [];
+    const src = params.battle.enemy_lineup;
+    for (let i = 0; i < src.length; i++) {
+        out.push({ unitId: src[i].unit_id, row: src[i].row, col: src[i].col });
+    }
+    return out;
 }
 
 function isInt(v: number): boolean {
@@ -217,13 +206,13 @@ export function FormatLineup(units: LineupUnit[]): string {
 
 /**
  * 9×9 阵型 → 6 单位开战计划。
- * 世界坐标用固定锚点（军队位置），阵型只映射到 battle_orch 的 gx/gy。
+ * 世界坐标用参数里的锚点（军队位置），阵型只映射到 battle_orch 的 gx/gy。
  */
-export function BuildPlanFromLineup(lineup: LineupUnit[]): SpawnUnit[] {
+export function BuildPlanFromLineup(lineup: LineupUnit[], params: GameParams): SpawnUnit[] {
     const out: SpawnUnit[] = [];
     for (let i = 0; i < lineup.length; i++) {
         const u = lineup[i];
-        const a = PLAYER_ANCHORS[u.unitId - 1];
+        const a = params.battle.player_anchors[u.unitId - 1];
         out.push({
             source: 8800 + u.unitId,
             camp: 0,
@@ -235,10 +224,10 @@ export function BuildPlanFromLineup(lineup: LineupUnit[]): SpawnUnit[] {
             hp: 100,
         });
     }
-    const enemy = BuildEnemyLineup();
+    const enemy = BuildEnemyLineup(params);
     for (let i = 0; i < enemy.length; i++) {
         const u = enemy[i];
-        const a = ENEMY_ANCHORS[u.unitId - 4];
+        const a = params.battle.enemy_anchors[u.unitId - 4];
         out.push({
             source: 8800 + u.unitId,
             camp: 1,
@@ -285,15 +274,15 @@ export function GradeFor(report: ReportSummary): BattleGrade {
     return "B";
 }
 
-/** 结算奖励（P0.5 固定表；P3 换成 xlsgen 配置）。 */
-export function RewardFor(report: ReportSummary): BattleReward {
+/** 结算奖励：由 params.rewards 的 win/lose/draw 表决定（D1 外置）。 */
+export function RewardFor(report: ReportSummary, params: GameParams): BattleReward {
     if (report.winnerCamp === 0) {
-        return { win: true, gold: 100, exp: 30 };
+        return { win: true, gold: params.rewards.win.gold, exp: params.rewards.win.exp };
     }
     if (report.winnerCamp === 1) {
-        return { win: false, gold: 30, exp: 10 };
+        return { win: false, gold: params.rewards.lose.gold, exp: params.rewards.lose.exp };
     }
-    return { win: false, gold: 50, exp: 15 };
+    return { win: false, gold: params.rewards.draw.gold, exp: params.rewards.draw.exp };
 }
 
 function num(v: any): number {

@@ -3,11 +3,9 @@ import assert from "node:assert/strict";
 import {
     AllArrived,
     AllSourcesArrived,
-    ARMY_HOME,
     ArmySpawnPlan,
     ArrivedList,
     ArrivedSources,
-    CONTACT_RADIUS,
     ContainsSource,
     DeployPayload,
     EngageSources,
@@ -25,6 +23,7 @@ import {
     StageAnchor,
     ValidateMarch,
 } from "../src/core/army_core.ts";
+import { DEFAULT_PARAMS } from "../src/core/params_core.ts";
 
 test("sources：按 role/stage 确定、3 个、互不重叠且避开 P0 固定段", () => {
     const a = PlayerArmySources(26045);
@@ -41,8 +40,8 @@ test("sources：按 role/stage 确定、3 个、互不重叠且避开 P0 固定�
 });
 
 test("spawn：玩家 camp 0 / 单位 1~3，守军 camp 1 / 单位 4~6，锚点带队形偏移", () => {
-    const army = ArmySpawnPlan(26045, { x: 2000, y: 2000 });
-    const garrison = GarrisonSpawnPlan(1, { x: 2600, y: 2000 });
+    const army = ArmySpawnPlan(26045, DEFAULT_PARAMS);
+    const garrison = GarrisonSpawnPlan(1, { x: 2600, y: 2000 }, DEFAULT_PARAMS);
     assert.equal(army.length, 3);
     assert.deepEqual(army.map((u) => u.camp), [0, 0, 0]);
     assert.deepEqual(army.map((u) => u.unitId), [1, 2, 3]);
@@ -55,20 +54,20 @@ test("spawn：玩家 camp 0 / 单位 1~3，守军 camp 1 / 单位 4~6，锚点�
 });
 
 test("stage anchors：1~3 与 P1 世界城市对齐，越界返回 undefined", () => {
-    assert.deepEqual(StageAnchor(1), { x: 2600, y: 2000 });
-    assert.deepEqual(StageAnchor(2), { x: 3100, y: 1200 });
-    assert.deepEqual(StageAnchor(3), { x: 3000, y: 3000 });
-    assert.equal(StageAnchor(0), undefined);
-    assert.equal(StageAnchor(4), undefined);
-    assert.deepEqual(ARMY_HOME, { x: 2000, y: 2000 });
+    assert.deepEqual(StageAnchor(1, DEFAULT_PARAMS), { x: 2600, y: 2000 });
+    assert.deepEqual(StageAnchor(2, DEFAULT_PARAMS), { x: 3100, y: 1200 });
+    assert.deepEqual(StageAnchor(3, DEFAULT_PARAMS), { x: 3000, y: 3000 });
+    assert.equal(StageAnchor(0, DEFAULT_PARAMS), undefined);
+    assert.equal(StageAnchor(4, DEFAULT_PARAMS), undefined);
+    assert.deepEqual(DEFAULT_PARAMS.world.army_home, { x: 2000, y: 2000 });
 });
 
 test("march：目标必须是世界内整数点", () => {
-    assert.equal(ValidateMarch({ x: 0, y: 0 }), "");
-    assert.equal(ValidateMarch({ x: 4000, y: 4000 }), "");
-    assert.equal(ValidateMarch({ x: 4001, y: 10 }), "out_of_range");
-    assert.equal(ValidateMarch({ x: -1, y: 10 }), "out_of_range");
-    assert.equal(ValidateMarch({ x: 10.5, y: 10 }), "bad_point");
+    assert.equal(ValidateMarch({ x: 0, y: 0 }, DEFAULT_PARAMS), "");
+    assert.equal(ValidateMarch({ x: 4000, y: 4000 }, DEFAULT_PARAMS), "");
+    assert.equal(ValidateMarch({ x: 4001, y: 10 }, DEFAULT_PARAMS), "out_of_range");
+    assert.equal(ValidateMarch({ x: -1, y: 10 }, DEFAULT_PARAMS), "out_of_range");
+    assert.equal(ValidateMarch({ x: 10.5, y: 10 }, DEFAULT_PARAMS), "bad_point");
 });
 
 test("march：每单位一个 request_id，目标按 40 单位错开", () => {
@@ -76,7 +75,7 @@ test("march：每单位一个 request_id，目标按 40 单位错开", () => {
     assert.deepEqual(ids, ["m-1.1", "m-1.2", "m-1.3"]);
     assert.equal(new Set(ids).size, 3);
     assert.ok(ids[0].length <= 128);
-    const targets = MarchTargets({ x: 2500, y: 1800 }, 3);
+    const targets = MarchTargets({ x: 2500, y: 1800 }, 3, DEFAULT_PARAMS);
     assert.deepEqual(targets.map((p) => p.y), [1800, 1840, 1880]);
     assert.deepEqual(targets.map((p) => p.x), [2500, 2500, 2500]);
 });
@@ -122,8 +121,8 @@ test("typed helpers：source 计数/取值/到达 map（Mongo any 数组的安�
 });
 
 test("contact：平方距离 <= 半径平方", () => {
-    assert.equal(InContact({ x: 100, y: 100 }, { x: 106, y: 108 }, CONTACT_RADIUS), true);
-    assert.equal(InContact({ x: 100, y: 100 }, { x: 108, y: 108 }, CONTACT_RADIUS), false);
+    assert.equal(InContact({ x: 100, y: 100 }, { x: 106, y: 108 }, 10), true);
+    assert.equal(InContact({ x: 100, y: 100 }, { x: 108, y: 108 }, 10), false);
 });
 
 test("engage：6 个 source 升序，两个阵营各 3 个", () => {
@@ -132,8 +131,8 @@ test("engage：6 个 source 升序，两个阵营各 3 个", () => {
     for (let i = 1; i < sources.length; i++) {
         assert.ok(sources[i] > sources[i - 1]);
     }
-    const army = ArmySpawnPlan(26045, { x: 2000, y: 2000 });
-    const garrison = GarrisonSpawnPlan(1, { x: 2600, y: 2000 });
+    const army = ArmySpawnPlan(26045, DEFAULT_PARAMS);
+    const garrison = GarrisonSpawnPlan(1, { x: 2600, y: 2000 }, DEFAULT_PARAMS);
     const camps = new Set([...army, ...garrison].map((u) => u.camp));
     assert.deepEqual([...camps].sort(), [0, 1]);
     for (const u of army) assert.ok(sources.includes(u.source));

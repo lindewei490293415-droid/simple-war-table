@@ -7,6 +7,7 @@
 > `web/table.html`、`e2e/p1.ps1`）。**L1 世界名牌（S1~S4）已落地**：
 > `web/world-projection.js` + `web/vendor/simple-ui/runtime/l1/`，战争桌实体名牌/状态渲染，
 > e2e G3 通过（见 `docs/04-handover.md` 与 simple-ui `docs/18-l1-contract.md`）。
+> **D1 参数外置（`content/params.json` 热重载）与 D2 `?debug=1` 调试模式/耗时观测已落地**
 > 设计见 [docs/07-p1-wartable.md](docs/07-p1-wartable.md)；Demo 评审见 [docs/09-demo-review.md](docs/09-demo-review.md)。
 
 ## 这是什么

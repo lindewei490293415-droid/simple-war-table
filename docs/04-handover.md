@@ -156,6 +156,32 @@
    - 实测 `e2e/p1.ps1` PASS：table 900094（胜/评级 B/163 帧，路径、到达演出、跳过回放、
      领奖飘字均触发）、lineup 900095（败/评级 C/80 帧）；`[WT-P1] PASS gold=1500 exp=460`。
 
+20. D1 参数外置 + D2 调试模式（2026-12-15）：
+   - D1：`content/params.json`（world/rewards/battle/limits，schema_version=1）+
+     `game/ts/src/core/params_core.ts`（`DEFAULT_PARAMS`/`NormalizeParams` 严格校验；
+     缺字段/类型错/越界/未知 key 报错且不抛异常，单测守护文件与默认值逐字段一致）；
+     `battle_core`/`army_core`/`campaign_srv`/`table.js`/`lineup.js` 消费参数
+     （奖励、阵型预设、敌方阵容、锚点、接触半径、等待上限、轮询/重试/续取时序）；
+     campaign `OnInit` 读 `campaign_params_file`，新增 `CAMPAIGN_PARAMS`/`CAMPAIGN_PARAMS_RELOAD`
+     （biz gRPC 18 方法），重载失败保留旧参数；BFF 新增 `GET /api/params`、
+     `POST /api/params/reload`、`POST /api/profile/reset`；`deploy/dev.ps1` 同步
+     `content/params.json` 到容器 `config/params.json`；
+   - D2：`web/params.js` + `web/debug.js` + `web/debug.css`；table/lineup 的 `?debug=1`
+     覆盖层显示 FPS/帧时/实体分类/状态机/L1 stats/阶段耗时/参数源/最近错误；
+     快捷键 F1 实体/标签调试、F2 回放 slow→step→normal、F3 跳到结算测试态（synthetic 不落账）、
+     F4 一键进军最近未攻破据点（worldsim 权威位置，走真实行军）、F5 热重载参数、
+     F6 重置档案；阶段时间戳与等待占比写入 `window.__wt.timings` / `window.__lineup.timings`；
+     `table_check` 加 `--shots-dir` 自动阶段截图钩子（`01-ready/02-march_arrived/03-report/04-claim_done`）；
+   - simple-ui `8ce6e29`：HUD/lineup 的 `replayFrame.src` 仅在 URL 变化时赋值，修复宿主每次
+     world 帧 render 重设 src 导致回放 iframe 反复重载、`__b3dReady` 永不就绪的问题；
+   - 实测：`build.ps1` → `total_lua=213 / game_lua=8`；
+     `node --test game/ts/test/*.test.mjs e2e/*.test.mjs` → 33/33；
+     simple-ui `ui check 0/0`、hud 199 / lineup 164、product 12+12、vendor 16 一致；
+     `e2e/p1.ps1` PASS：table 900100（战败/评级 C/145 帧，F1/F2/F4/F5/F6/F3 与调试覆盖层全断言，
+     首场耗时 total=46765ms wait=31162ms action=15603ms ratio=0.666）、lineup 900101
+     （胜/评级 A/108 帧）；参数热重载 `pending_tick_ms 1000→1111`、reloads 9→10、
+     campaign PID 不变后恢复；`[WT-P1] PASS gold=1760 exp=540`。
+
 ## 2. 当前状态
 
 | 项 | 状态 |
@@ -165,8 +191,8 @@
 | 设计/交接文档 | 完成（本目录 + `07-p1-wartable.md`；`09-demo-review.md` 为 sakurai-skill 视角的 demo 评审） |
 | L1 世界标签 | S1~S4 已落地（契约/渲染器/产品投影/G3 e2e，docs/18）；S5 评估完成：不换契约（battle3d 保持回放链自绘 HUD，见 simple-ui docs/18 §8） |
 | 上游 submodule | 已钉（见 `versions.json` / `git submodule status`） |
-| overlay 构建脚本 | 已实现 `build.ps1`（全量 212 Lua；tslua `7.1.0+da9ae99`） |
-| BFF / Web | 登录/world、回放、6v6、布阵/发奖、L1 世界名牌、玩家引导/音效、战争桌反馈与战报评级/再战/跳过回放均已实现；章节/成长未开始 |
+| overlay 构建脚本 | 已实现 `build.ps1`（全量 213 Lua；tslua `7.1.0+da9ae99`） |
+| BFF / Web | 登录/world、回放、6v6、布阵/发奖、L1 世界名牌、玩家引导/音效、战争桌反馈与战报评级/再战/跳过回放、D1 参数外置/热重载、D2 `?debug=1` 覆盖层/快捷键/耗时观测均已实现；章节/成长未开始 |
 
 ## 3. 上游 pin（2026-12-01）
 
@@ -298,7 +324,7 @@ curl -s "http://127.0.0.1:18080/api/profile?role=26045"
   `skrp` 为 `<battle_id>.skrp`；`claimed=false`。
 - 幂等：同一 `request_id` 再调 → `replayed=true`、不新开战；同一 `battle_id` 再 claim →
   `replayed=true`、`gold/exp` 不变（900031 实测 230/70 两次一致）。
-- 慢战斗：campaign 同步等 `campaign_result_wait=60` 秒；超时返回 `ERR|report_timeout:<bid>`，
+- 慢战斗：campaign 同步等 `limits.battle_result_wait_sec`（默认 60 秒，`content/params.json`）；超时返回 `ERR|report_timeout:<bid>`，
   BFF 映射成 504 `{code:"pending",battle_id}`；UI 用同一 `request_id` 每 4s 重试（≤120s），
   `localStorage["wt.pending"]` 让刷新后继续取回。
 - 服务端命令（容器内）：`CAMPAIGN_FIGHT <role>|<rid>|<u,r,c;...>`、
@@ -329,11 +355,11 @@ powershell -NoProfile -File e2e\p0.ps1 -KeepServices     # 保留脚本起 BFF/�
 
 | 风险 | 说明 | 处理 |
 |---|---|---|
-| overlay 真实编译 | 已通过 P0.1 全量编译（现 212 Lua）；新增依赖仍需全量编译 | 每次改动跑 `build.ps1` |
+| overlay 真实编译 | 已通过 P0.1 全量编译（现 213 Lua）；新增依赖仍需全量编译 | 每次改动跑 `build.ps1` |
 | Go internal | 公共包已就绪（`cc36dfb`），BFF 已接入 gate/world 流 | 后续 battle/profile 复用（D4/D14） |
 | battle_orch 多单位 | 已扩 N 单位（`dda65dd`）并在 6v6 实跑验证；`rec.units` 按 camp/source 排序 | 20v20/101 单位未验；改多单位先查上游排序契约 |
 | battle-service 二进制 | 容器旧二进制没有 `-replay-dir`，会静默不落 `.skrp` | 用 `simple-battle-go` 重编 `GOOS=linux` 并替换（本批已做，备份 `battle-service.pre_p04`） |
-| 慢战斗 | 6v6 战报可能 >20s（216 帧实测 ~22s），同步等待时 BFF 串行处理开战 | `campaign_result_wait=60` + 同 `request_id` 重试/刷新续取；P1 改异步通知 |
+| 慢战斗 | 6v6 战报可能 >20s（216 帧实测 ~22s），同步等待时 BFF 串行处理开战 | `limits.battle_result_wait_sec=60`（content/params.json）+ 同 `request_id` 重试/刷新续取；P1 改异步通知 |
 | dev 凭据入库 | `deploy/config/campaign.ini` 含私服 Mongo 账号（dev 集群） | 公开仓库/正式环境前改为独立库或凭据注入，不复用生产账号 |
 | battle3d 只离线 | P0.3 已用 BFF 动态数据文件绕过；无实时/追加 API | 实时注入留 P2（D10/D15） |
 | BFF↔campaign 通道 | **已解决（P1.5，2026-12-14）**：sngo 业务 gRPC 21039 + 载荷级 token（`biz_token`），fail-closed；BFF 控制台客户端已删除 | docs/08-p15-campaign-api.md；21039 不要在公网暴露 |

@@ -15,6 +15,7 @@ import {
     ValidateLineup,
     ValidateRequestId,
 } from "../src/core/battle_core.ts";
+import { DEFAULT_PARAMS } from "../src/core/params_core.ts";
 
 test("6v6 plan：固定 3+3，source 连续且两阵营", () => {
     const plan = BuildSixV6Plan();
@@ -94,7 +95,7 @@ test("lineup：合法阵型 → 6 单位，gx/gy 按格映射，世界锚点不�
         { unitId: 3, row: 6, col: 2 },
     ];
     assert.equal(ValidateLineup(lineup), "");
-    const plan = BuildPlanFromLineup(lineup);
+    const plan = BuildPlanFromLineup(lineup, DEFAULT_PARAMS);
     assert.equal(plan.length, 6);
     assert.deepEqual(plan.map((u) => u.source), [8801, 8802, 8803, 8804, 8805, 8806]);
     assert.deepEqual(plan.map((u) => u.camp), [0, 0, 0, 1, 1, 1]);
@@ -160,13 +161,13 @@ test("lineup：parse/format 往返 + 严格整数/请求 id", () => {
 
 test("reward：胜/负/平局固定表", () => {
     const base = { battleId: 1, status: 1, frames: 10, units: 6, alive: 2, camps: [0, 1], sources: [], finalHash: "", ok: true };
-    assert.deepEqual(RewardFor({ ...base, winnerCamp: 0 }), { win: true, gold: 100, exp: 30 });
-    assert.deepEqual(RewardFor({ ...base, winnerCamp: 1 }), { win: false, gold: 30, exp: 10 });
-    assert.deepEqual(RewardFor({ ...base, winnerCamp: -1 }), { win: false, gold: 50, exp: 15 });
+    assert.deepEqual(RewardFor({ ...base, winnerCamp: 0 }, DEFAULT_PARAMS), { win: true, gold: 100, exp: 30 });
+    assert.deepEqual(RewardFor({ ...base, winnerCamp: 1 }, DEFAULT_PARAMS), { win: false, gold: 30, exp: 10 });
+    assert.deepEqual(RewardFor({ ...base, winnerCamp: -1 }, DEFAULT_PARAMS), { win: false, gold: 50, exp: 15 });
 });
 
 test("enemy lineup：3 个单位都在敌方半场且格不重复", () => {
-    const enemy = BuildEnemyLineup();
+    const enemy = BuildEnemyLineup(DEFAULT_PARAMS);
     assert.equal(enemy.length, 3);
     // 敌方 4~6 号不是玩家可选单位，校验必然拒绝（玩家侧只能 1~3）。
     assert.notEqual(ValidateLineup(enemy), "");

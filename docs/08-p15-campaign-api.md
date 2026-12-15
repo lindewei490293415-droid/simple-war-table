@@ -27,7 +27,7 @@ battle_orch 已用同一模式对外暴露 `BattleOrchSpawn/BattleOrchStart/...`
 - 服务端由 campaign 在容器内监听 `grpc_port`（**21039**）；宿主机 BFF 经 SSH 隧道访问
   （端口语义与 gate 20031/gateway 20035 相同，但通道有 token）。
 
-### 2.2 方法面（16 个，与调试命令 1:1）
+### 2.2 方法面（18 个，与调试命令 1:1；D1 追加 2 个）
 
 | gRPC method | 调试命令 | 语义 |
 |---|---|---|
@@ -47,6 +47,8 @@ battle_orch 已用同一模式对外暴露 `BattleOrchSpawn/BattleOrchStart/...`
 | `ArmyEngage` | `ARMY_ENGAGE` | 到达→布阵→6v6 |
 | `ArmyReset` | `ARMY_RESET` | 清军团/据点记账（e2e 用） |
 | `GarrisonEnsure` | `GARRISON_ENSURE` | 幂等投影据点守军 |
+| `CampaignParams` | `CAMPAIGN_PARAMS` | 当前运行时参数 + `source/file/reloads/loaded_ms`（D1） |
+| `CampaignParamsReload` | `CAMPAIGN_PARAMS_RELOAD` | 重读 `content/params.json` 并校验（失败保留旧值） |
 
 ### 2.3 载荷与鉴权
 
@@ -71,7 +73,7 @@ battle_orch 已用同一模式对外暴露 `BattleOrchSpawn/BattleOrchStart/...`
 ### 3.1 campaign（product：`game/ts/src/service/campaign_srv.ts`）
 
 - `OnStart()` 新增 `StartBizGrpc()`：env `grpc_port`（0=关闭，对齐 battle_orch 的
-  console-only 模式）+ `biz_token`；16 方法注册（`GrpcServiceStart` + `RegisterGrpcBizMethod`）。
+  console-only 模式）+ `biz_token`；18 方法注册（`GrpcServiceStart` + `RegisterGrpcBizMethod`；D1 追加 `CampaignParams`/`CampaignParamsReload`）。
 - `OnBizCall(method, payload)`：`codec.decode` → token 校验 → `DispatchBiz(method, arg)`
   → 返回与调试命令同构的字符串。
 - **框架零改动**：ServiceApp dispatch 已调 `HandleGrpcBizPush`（pinned 上游已含）。
@@ -95,7 +97,7 @@ battle_orch 已用同一模式对外暴露 `BattleOrchSpawn/BattleOrchStart/...`
   `wt-dev-token-1` 会被当算术表达式启动即崩）。
 - `deploy/launcher/campaign`：`export SNGO_BIZ_TIMEOUT_MS=60000`——sngo-bridge 等
   Lua 回包的护栏默认 3s，而 `CampaignFight`/`ArmyEngage` 同步等战报最长
-  `campaign_result_wait`（60s）；60000 是桥侧钳制上限。
+  `limits.battle_result_wait_sec`（`content/params.json`，默认 60s）；60000 是桥侧钳制上限。
 - `e2e/p0.ps1` / `e2e/p1.ps1`：隧道 21038 → **21039**；BFF 增加 `-campaign-token`
   （`$CampaignToken = "wt-dev-token-1"`，与 ini 一致）。
 - `deploy/dev.ps1` 同步修复：**scp 源路径禁止盘符冒号**——`F:\...` 被 scp 解析成
@@ -119,13 +121,15 @@ battle_orch 已用同一模式对外暴露 `BattleOrchSpawn/BattleOrchStart/...`
    - `e2e/p1.ps1 -SkipBrowser` → `[WT-P1] PASS role=26045 stage=1 battle=900084
      frames=163 units=6 gold=820 exp=250`（march→arrive→engage→claim 全链）。
 6. bridge：`go build` + `go test ./...` PASS（grpc `v1.67.1`，go 1.22 不动）。
+7. D1/D2 追加（2026-12-15）：启动日志 `methods=18`；`GET /api/params` 返回 file/r1 默认参数；
+   `POST /api/params/reload` 改文件后返回 `reloads+1` 且 campaign PID 不变；BFF `go test ./...` 仍通过。
 
 ## 5. 已知边界
 
 - 鉴权为**载荷级单共享 token**，非 per-caller 身份；metadata 级鉴权等 sngo-bridge 转发
   `authorization` 后再升级（跨仓）。
 - **桥侧回包护栏**：`SNGO_BIZ_TIMEOUT_MS=60000`（launcher 导出，桥侧钳制上限）仍小于
-  理论最坏值（`campaign_result_wait=60s` + spawn/Mongo 开销）。极端慢战斗（>~58s）会先
+  理论最坏值（`limits.battle_result_wait_sec=60s` + spawn/Mongo 开销）。极端慢战斗（>~58s）会先
   收到 `DeadlineExceeded`——但 Lua 侧 handler 继续跑完并落账（`requests[rid]=bid`），
   BFF/前端用同一 `request_id` 重试即命中 `duplicate_request_pending` → 504 → 轮询取回，
   幂等语义保证不重复开战/重复发奖（既有 pending 流，实测链路）。e2e 实际战斗 96~183 帧

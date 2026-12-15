@@ -18,15 +18,31 @@ import { createL1Renderer } from "/vendor/simple-ui/runtime/l1/renderer.js";
 import { createWorldTable, projectWorldViewModel, classifyEntity as classify } from "./world-projection.js";
 import { createSfx } from "./audio.js";
 import { messages } from "./messages.zh-CN.js";
+import { loadParamsState, reloadParamsState, formationList, defaultFormationLineup } from "./params.js";
+import { createStageRecorder, createDebugOverlay, bindDebugHotkeys, applyReplayDebug, replayDebugState } from "./debug.js";
 
 const SCREEN_BASE = "/vendor/simple-ui/screens/war-table.hud";
 const ROUTES = { lineup: "/lineup.html", battle: "/index.html", world: "/world.html" };
 // ?debug=1：显示开发指标（role / 同步帧 / 异常计数），默认只给玩家看必要状态。
 const DEBUG = new URLSearchParams(location.search).get("debug") === "1";
+const timings = createStageRecorder();
+timings.mark("page_start");
 
 // 文案目录合并了 vendor 的屏幕目录：bind({ t }) 与本文件的 t 用同一个语言切换点。
 const t = createI18n(messages);
 const sfx = createSfx();
+
+// D1 参数来自 campaign（/api/params）；加载失败时用内置兜底，页面仍可用。
+const bootParams = await loadParamsState();
+let params = bootParams.params;
+let paramsMeta = {
+  source: bootParams.source,
+  file: bootParams.file || "",
+  reloads: bootParams.reloads || 0,
+  loadedMs: bootParams.loadedMs || 0,
+  error: bootParams.error || "",
+};
+timings.mark("params_loaded", { source: paramsMeta.source });
 
 // 浏览器自动播放策略：首次用户手势后创建 AudioContext；M 切换静音（本地持久化）。
 window.addEventListener("pointerdown", () => sfx.unlock(), { once: true });
@@ -38,12 +54,8 @@ window.addEventListener("keydown", (e) => {
   }
 });
 
-// 阵型是数据而不是 HTML：屏幕按 view-model 渲染按钮，宿主只提供清单。
-const FORMATIONS = [
-  { name: t("wt.table.formation.defense"), sub: t("wt.table.formation.defenseSub"), lineup: "1,0,2;2,4,2;3,8,2" },
-  { name: t("wt.table.formation.balanced"), sub: t("wt.table.formation.balancedSub"), lineup: "1,4,1;2,2,2;3,6,2" },
-  { name: t("wt.table.formation.aggressive"), sub: t("wt.table.formation.aggressiveSub"), lineup: "1,4,3;2,2,3;3,6,3" },
-];
+// 阵型是数据而不是 HTML：屏幕按 view-model 渲染按钮，清单来自 params.battle.formations。
+let FORMATIONS = formationList(params, t);
 
 // ---------- 通用状态 / 错误收集（e2e 用 __wt） ----------
 const errors = [];
@@ -82,7 +94,7 @@ const state = {
   replaySkipped: false,
   lastError: "",
 };
-let lineup = "1,0,2;2,4,2;3,8,2";
+let lineup = defaultFormationLineup(params);
 
 function log(text) {
   logLines.push(new Date().toLocaleTimeString() + "  " + text);
@@ -117,7 +129,7 @@ function nearestGarrison() {
 // 军团是否停在"还没打下来的据点"旁：决定能否（再）开战
 function engageReady() {
   const near = nearestGarrison();
-  return !!near && near.dist <= 100 && !near.g.defeated && state.army?.status === "idle";
+  return !!near && near.dist <= params.world.contact_radius && !near.g.defeated && state.army?.status === "idle";
 }
 
 function deriveState() {
@@ -319,6 +331,7 @@ scene.add(pathLine);
 
 const fxStats = { bursts: 0, toasts: 0 };
 const effects = [];
+const perf = { frames: 0, lastAt: 0, samples: [] };
 
 // ---------- L1 世界名牌（simple-ui runtime/l1，docs/18 S4） ----------
 // 宿主只做「world 流 delta → view-model」投影（./world-projection.js），
@@ -436,7 +449,8 @@ function handleClick(e) {
     }
     const x = Math.round(point.x + HALF);
     const y = Math.round(point.z + HALF);
-    if (x < 0 || x > WORLD || y < 0 || y > WORLD) return;
+    const worldSize = params.world.size;
+    if (x < 0 || x > worldSize || y < 0 || y > worldSize) return;
     orderMarch(x, y);
   }
 }
@@ -807,6 +821,7 @@ async function login() {
     await loadArmy(true);
     selectArmy(false);
     startPolling();
+    timings.mark("login_done");
   } catch (err) {
     state.lastError = String(err);
     pushError("login: " + err);
@@ -824,14 +839,25 @@ async function loadArmy(ensure) {
   return data;
 }
 
+let pollTimers = [];
+let pollingStarted = false;
+function stopPolling() {
+  for (const id of pollTimers) clearInterval(id);
+  pollTimers = [];
+}
 function startPolling() {
-  setInterval(async () => {
+  stopPolling();
+  pollingStarted = true;
+  const lim = params.limits;
+  pollTimers.push(setInterval(async () => {
     try {
       const data = await api_("GET", `/api/army/events?role=${ROLE_DEFAULT}`);
       const before = state.army?.status;
       state.army = data.army;
       if (before !== "idle" && data.army?.status === "idle") {
         state.marching = false;
+        timings.endWait("march");
+        timings.mark("march_arrived");
         sfx.play("arrive");
         if (data.army.pos) {
           spawnBurst(data.army.pos.x, data.army.pos.y, tok("--color-status-ok"));
@@ -845,14 +871,14 @@ function startPolling() {
       // 轮询失败不打断渲染，记一条即可
       state.lastError = String(err);
     }
-  }, 1400);
-  setInterval(() => {
+  }, lim.events_poll_ms));
+  pollTimers.push(setInterval(() => {
     loadArmy(false).catch(() => {});
-  }, 5200);
+  }, lim.army_poll_ms));
   // pending 期间重绘“已等待 Ns”，让等待有进展感
-  setInterval(() => {
+  pollTimers.push(setInterval(() => {
     if (state.engaging || state.army?.status === "battle") render();
-  }, 1000);
+  }, lim.pending_tick_ms));
 }
 
 // ---------- intent bus：行军 / 开战 / 领奖 ----------
@@ -884,6 +910,8 @@ const bus = createIntentBus({
         state.army = data.army;
         state.marching = true;
         state.marchDone = false;
+        timings.beginWait("march");
+        timings.mark("march_ordered");
         sfx.play("march");
         log(t("wt.table.log.marchAccepted", {
           x: payload.to.x,
@@ -900,6 +928,8 @@ const bus = createIntentBus({
       attempt: async ({ payload }) => {
         state.replayError = "";
         state.engageStartedAt = Date.now();
+        timings.beginWait("battle");
+        timings.mark("engage_ordered");
         sfx.play("engage");
         addShake(3);
         const near = nearestGarrison();
@@ -918,6 +948,8 @@ const bus = createIntentBus({
     "battle.claim": {
       guard: () => !!state.engagedBattle && !state.claimed,
       attempt: async () => {
+        timings.beginWait("claim");
+        timings.mark("claim_ordered");
         const data = await api_("POST", "/api/claim", {
           role: ROLE_DEFAULT,
           battle_id: state.engagedBattle,
@@ -934,6 +966,8 @@ const bus = createIntentBus({
         state.resultMsg = data.replayed
           ? t("wt.table.claim.replayed")
           : t("wt.table.claim.done", { gold: data.reward?.gold ?? 0, exp: data.reward?.exp ?? 0 });
+        timings.endWait("claim");
+        timings.mark("claim_done");
         if (data.profile) state.profile = data.profile;
         loadArmy(false).catch(() => {});
         return { done: true, result: data };
@@ -945,8 +979,18 @@ const bus = createIntentBus({
     render();
   },
   onError: (name, err) => {
-    if (name === "battle.engage") state.engageStartedAt = 0;
+    if (name === "battle.engage") {
+      state.engageStartedAt = 0;
+      timings.endWait("battle");
+      timings.mark("engage_failed");
+    }
+    if (name === "army.march") {
+      timings.endWait("march");
+      timings.mark("march_failed");
+    }
     if (name === "battle.claim") {
+      timings.endWait("claim");
+      timings.mark("claim_failed");
       state.resultMsg = t("wt.table.claim.failed", { error: err.message });
     } else {
       state.lastError = String(err);
@@ -974,6 +1018,8 @@ async function engage() {
 }
 
 function applyReport(data) {
+  timings.endWait("battle");
+  timings.mark("report");
   const report = data.report || {};
   state.report = {
     battleId: data.battleId,
@@ -1008,6 +1054,7 @@ function openStream(session) {
   ws = new WebSocket(`${proto}://${location.host}/api/world/stream?session=${encodeURIComponent(session)}`);
   ws.onopen = () => {
     state.connected = true;
+    timings.mark("world_connected");
     log(t("wt.table.log.connected"));
   };
   ws.onmessage = (ev) => {
@@ -1026,7 +1073,7 @@ function openStream(session) {
     log(t("wt.table.log.disconnected"));
     setTimeout(() => {
       if (state.session) openStream(state.session);
-    }, 5000);
+    }, params.limits.ws_reconnect_ms);
   };
 }
 
@@ -1035,6 +1082,7 @@ function handleStream(msg) {
     log(t("wt.table.log.world"));
   } else if (msg.type === "frame") {
     state.frames += 1;
+    if (state.frames === 1) timings.mark("first_frame");
     if (msg.key) {
       state.keyFrames += 1;
       entities.clear();
@@ -1063,6 +1111,15 @@ function handleStream(msg) {
 // ---------- 渲染循环 ----------
 function tick() {
   const now = performance.now();
+  if (perf.lastAt > 0) {
+    const dt = now - perf.lastAt;
+    if (dt > 0 && dt < 1000) {
+      perf.samples.push(dt);
+      if (perf.samples.length > 120) perf.samples.shift();
+    }
+  }
+  perf.lastAt = now;
+  perf.frames += 1;
   if (shake.amp > 0.05) {
     applyCamera();
     shake.amp *= 0.86;
@@ -1077,6 +1134,290 @@ function tick() {
   requestAnimationFrame(tick);
 }
 tick();
+
+// ---------- D2 调试模式（?debug=1）：覆盖层 + 快捷键 + 阶段耗时 ----------
+const debugState = {
+  entityDebug: false,
+  replayMode: "normal",
+  lastHotkey: "",
+  lastResetRole: 0,
+  lastReplay: null,
+  lastMarch: null,
+};
+const dbgGroup = new THREE.Group();
+dbgGroup.visible = false;
+scene.add(dbgGroup);
+let debugOverlay = null;
+let debugRole = ROLE_DEFAULT;
+
+function perfStats() {
+  const samples = perf.samples.slice().sort((a, b) => a - b);
+  if (!samples.length) return { fps: 0, frameMs: 0, p95Ms: 0, samples: 0, renderedFrames: perf.frames };
+  let sum = 0;
+  for (const v of samples) sum += v;
+  const avg = sum / samples.length;
+  const p95 = samples[Math.min(samples.length - 1, Math.ceil(samples.length * 0.95) - 1)];
+  return {
+    fps: Number((1000 / avg).toFixed(1)),
+    frameMs: Number(avg.toFixed(2)),
+    p95Ms: Number(p95.toFixed(2)),
+    samples: samples.length,
+    renderedFrames: perf.frames,
+  };
+}
+
+function entityCounts() {
+  const out = { total: 0, army: 0, city: 0, garrison: 0, npc: 0, other: 0 };
+  for (const [, rec] of meshes) {
+    out.total += 1;
+    out[rec.cls] = (out[rec.cls] || 0) + 1;
+  }
+  return out;
+}
+
+function clearEntityDebug() {
+  while (dbgGroup.children.length) {
+    const c = dbgGroup.children.pop();
+    if (c.material) {
+      if (c.material.map) c.material.map.dispose();
+      c.material.dispose();
+    }
+  }
+}
+
+function makeDebugTag(text) {
+  const canvas = document.createElement("canvas");
+  canvas.width = 256;
+  canvas.height = 48;
+  const g = canvas.getContext("2d");
+  if (!g) return null;
+  g.font = "bold 20px Consolas, monospace";
+  g.textAlign = "center";
+  g.textBaseline = "middle";
+  g.lineWidth = 4;
+  g.strokeStyle = "#04080d";
+  g.strokeText(text, 128, 24);
+  g.fillStyle = "#ffe27a";
+  g.fillText(text, 128, 24);
+  const tex = new THREE.CanvasTexture(canvas);
+  const sprite = new THREE.Sprite(
+    new THREE.SpriteMaterial({ map: tex, transparent: true, depthTest: false, depthWrite: false }),
+  );
+  sprite.scale.set(200, 36, 1);
+  return sprite;
+}
+
+function rebuildEntityDebug() {
+  clearEntityDebug();
+  if (!debugState.entityDebug) {
+    dbgGroup.visible = false;
+    return;
+  }
+  dbgGroup.visible = true;
+  for (const [idx, rec] of meshes) {
+    const sprite = makeDebugTag(`${rec.cls}#${idx} ${Math.round(rec.w.x)},${Math.round(rec.w.y)}`);
+    if (!sprite) continue;
+    sprite.position.set(rec.w.x - HALF, 140, rec.w.y - HALF);
+    dbgGroup.add(sprite);
+  }
+}
+
+function toggleEntityDebug() {
+  debugState.entityDebug = !debugState.entityDebug;
+  l1.object.visible = !debugState.entityDebug;
+  rebuildEntityDebug();
+  log(t("wt.debug.entityMode", { mode: debugState.entityDebug ? "on" : "off" }));
+  return debugState.entityDebug;
+}
+
+function replayIframe() {
+  const iframe = document.querySelector('[data-ui="hud.replay.stage"]');
+  if (!iframe || iframe.hidden) return null;
+  return iframe;
+}
+
+function cycleReplayDebug() {
+  const iframe = replayIframe();
+  if (!iframe) {
+    log(t("wt.debug.noReplay"));
+    return null;
+  }
+  const order = ["slow", "step", "normal"];
+  const next = order[(order.indexOf(debugState.replayMode) + 1) % order.length];
+  debugState.replayMode = next;
+  const res = applyReplayDebug(iframe, next);
+  log(t("wt.debug.replayMode", { mode: next }));
+  return res;
+}
+
+function jumpToSettled() {
+  const win = params.rewards.win;
+  state.report = {
+    battleId: state.engagedBattle || 0,
+    frames: 0,
+    units: 6,
+    alive: 4,
+    reward: { win: true, gold: win.gold, exp: win.exp },
+    winnerCamp: 0,
+    grade: "A",
+    synthetic: true,
+  };
+  state.claimed = false;
+  state.resultMsg = "";
+  state.replayUrl = "";
+  state.replayError = "";
+  state.replaySkipped = false;
+  log(t("wt.debug.settled"));
+  render();
+  return state.report;
+}
+
+function teleportToStage() {
+  const armyPos = state.army?.pos;
+  let best = null;
+  const garrisons = state.garrisons || {};
+  for (const key of Object.keys(garrisons)) {
+    const g = garrisons[key];
+    if (!g || !g.pos || g.defeated) continue;
+    const d = armyPos ? Math.hypot(g.pos.x - armyPos.x, g.pos.y - armyPos.y) : 0;
+    if (!best || d < best.d) best = { key: key, g: g, d: d };
+  }
+  if (!best) {
+    const near = nearestGarrison();
+    if (near) best = { key: near.key, g: near.g, d: near.dist };
+  }
+  if (!best) {
+    log(t("wt.debug.noTarget"));
+    return null;
+  }
+  selectArmy(true);
+  orderMarch(best.g.pos.x, best.g.pos.y);
+  log(t("wt.debug.marchToStage", { stage: best.key }));
+  return { stage: best.key, x: best.g.pos.x, y: best.g.pos.y };
+}
+
+function reloadParams() {
+  return (async () => {
+    try {
+      const next = await reloadParamsState();
+      params = next.params;
+      paramsMeta = {
+        source: next.source,
+        file: next.file,
+        reloads: next.reloads,
+        loadedMs: next.loadedMs,
+        error: "",
+      };
+      FORMATIONS = formationList(params, t);
+      if (!FORMATIONS.some((f) => f.lineup === lineup)) {
+        lineup = defaultFormationLineup(params);
+      }
+      if (pollingStarted) startPolling();
+      log(t("wt.debug.paramsReloaded", { reloads: paramsMeta.reloads }));
+      render();
+      return { ok: true, ...paramsMeta };
+    } catch (err) {
+      const msg = String(err && err.message ? err.message : err);
+      paramsMeta = { ...paramsMeta, error: msg };
+      pushError("params reload: " + msg);
+      log(t("wt.debug.paramsReloadFailed", { error: msg }));
+      render();
+      return { ok: false, error: msg };
+    }
+  })();
+}
+
+function resetProfile(role) {
+  const targetRole = role > 0 ? role : debugRole;
+  return (async () => {
+    try {
+      await api_("POST", "/api/profile/reset", { role: targetRole });
+      debugState.lastResetRole = targetRole;
+      if (targetRole === ROLE_DEFAULT) {
+        state.report = null;
+        state.claimed = false;
+        state.resultMsg = "";
+        state.engagedBattle = 0;
+        state.profile = null;
+        loadArmy(true).catch(() => {});
+      }
+      log(t("wt.debug.profileReset", { role: targetRole }));
+      render();
+      return { ok: true, role: targetRole };
+    } catch (err) {
+      const msg = String(err && err.message ? err.message : err);
+      pushError("profile reset: " + msg);
+      log(t("wt.debug.profileResetFailed", { error: msg }));
+      return { ok: false, error: msg };
+    }
+  })();
+}
+
+function debugSnapshot() {
+  return {
+    screenState: deriveState(),
+    perf: perfStats(),
+    entities: entityCounts(),
+    l1: l1.stats(),
+    replay: replayDebugState(replayIframe()),
+    timings: timings.snapshot(),
+    errors: errors.slice(-5),
+    state: {
+      connected: state.connected,
+      frames: state.frames,
+      keyFrames: state.keyFrames,
+      selected: state.selected,
+      armyStatus: state.army?.status || "",
+      pos: state.army?.pos || null,
+    },
+    params: {
+      source: paramsMeta.source,
+      reloads: paramsMeta.reloads,
+      events_poll_ms: params.limits.events_poll_ms,
+      pending_tick_ms: params.limits.pending_tick_ms,
+      battle_retry_ms: params.limits.battle_retry_ms,
+      rewards_win_gold: params.rewards.win.gold,
+    },
+    debugState: { ...debugState, entityDebugSprites: dbgGroup.children.length },
+  };
+}
+
+function debugLines(snap) {
+  const l1 = snap.l1 || {};
+  const waits = snap.timings.waits || {};
+  const pos = snap.state.pos ? `${Math.round(snap.state.pos.x)},${Math.round(snap.state.pos.y)}` : "-";
+  return [
+    `DEBUG ?debug=1 state=${snap.screenState}`,
+    `FPS ${snap.perf.fps} frame ${snap.perf.frameMs}ms p95 ${snap.perf.p95Ms}ms rendered=${snap.perf.renderedFrames}`,
+    `world connected=${snap.state.connected} frames=${snap.state.frames} kf=${snap.state.keyFrames} army=${snap.state.armyStatus} pos=${pos} selected=${snap.state.selected}`,
+    `entities total=${snap.entities.total} army=${snap.entities.army} city=${snap.entities.city} garrison=${snap.entities.garrison} npc=${snap.entities.npc} other=${snap.entities.other}`,
+    `L1 names=${l1.names ?? "-"} glyphs=${l1.glyphs ?? "-"} markers=${l1.markers ?? "-"}`,
+    `timings elapsed=${snap.timings.elapsedMs}ms wait=${snap.timings.waitMs}ms action=${snap.timings.actionMs}ms ratio=${snap.timings.waitRatio}`,
+    `waits march=${waits.marchMs ?? 0}ms battle=${waits.battleMs ?? 0}ms claim=${waits.claimMs ?? 0}ms pending=${waits.pendingMs ?? 0}ms`,
+    `params ${snap.params.source} reloads=${snap.params.reloads} events_poll=${snap.params.events_poll_ms}ms win_gold=${snap.params.rewards_win_gold}`,
+    `debug entities=${snap.debugState.entityDebug ? "on" : "off"} replay=${snap.debugState.replayMode} F1/F2/F3/F4/F5/F6`,
+    `errors ${snap.errors.length}${snap.errors.length ? " last=" + snap.errors[snap.errors.length - 1] : ""}`,
+  ];
+}
+
+function refreshDebugOverlay() {
+  if (!debugOverlay) return;
+  debugOverlay.setText(debugLines(debugSnapshot()));
+}
+
+function initDebugMode() {
+  debugOverlay = createDebugOverlay();
+  bindDebugHotkeys({
+    F1: () => { debugState.lastHotkey = "F1"; toggleEntityDebug(); },
+    F2: () => { debugState.lastHotkey = "F2"; debugState.lastReplay = cycleReplayDebug(); },
+    F3: () => { debugState.lastHotkey = "F3"; jumpToSettled(); },
+    F4: () => { debugState.lastHotkey = "F4"; debugState.lastMarch = teleportToStage(); },
+    F5: () => { debugState.lastHotkey = "F5"; reloadParams(); },
+    F6: () => { debugState.lastHotkey = "F6"; resetProfile(); },
+  });
+  setInterval(refreshDebugOverlay, 500);
+  refreshDebugOverlay();
+}
 
 // ---------- e2e 句柄 ----------
 function probe() {
@@ -1106,6 +1447,27 @@ window.__wt = {
   get worldTable() { return worldTable; },
   get l1() { return l1; },
   get fx() { return { ...fxStats, shake: shake.amp, hover: !!hoverTarget, path: pathLine.visible }; },
+  get params() { return params; },
+  get paramsMeta() { return { ...paramsMeta }; },
+  get timings() { return timings.snapshot(); },
+  get perf() { return perfStats(); },
+  get debugState() { return { ...debugState, entityDebugSprites: dbgGroup.children.length }; },
+  get debugRole() { return debugRole; },
+  set debugRole(v) { if (typeof v === "number" && v > 0) debugRole = v; },
+  markStage: (name, extra) => timings.mark(name, extra),
+  setStageHook(fn) { window.__wtOnStage = typeof fn === "function" ? fn : null; },
+  debugSnapshot,
+  debugActions: {
+    toggleEntityDebug,
+    cycleReplayDebug,
+    replaySlow: () => applyReplayDebug(replayIframe(), "slow"),
+    replayStep: () => applyReplayDebug(replayIframe(), "step"),
+    replayNormal: () => applyReplayDebug(replayIframe(), "normal"),
+    jumpToSettled,
+    teleportToStage,
+    reloadParams,
+    resetProfile,
+  },
   classify,
   get armyFlag() { return armyFlag; },
   selectArmy,
@@ -1117,6 +1479,8 @@ window.__wt = {
   render: () => renderer.render(scene, camera),
   probe,
 };
+if (DEBUG) initDebugMode();
+timings.mark("ready");
 window.__wt.ready = true;
 render();
 log(t("wt.table.log.ready"));

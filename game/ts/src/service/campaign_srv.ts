@@ -22,7 +22,6 @@ import { RegDebugCmd } from "framework/debug/debug_cmd";
 import { ServiceApp } from "service/framework/service_app";
 import {
     AllSourcesArrived,
-    ARMY_HOME,
     ArmySpawnPlan,
     ArrivedList,
     ContainsSource,
@@ -53,6 +52,8 @@ import {
     ValidateRequestId,
 } from "game/core/battle_core";
 import type { ReportSummary } from "game/core/battle_core";
+import { DEFAULT_PARAMS, NormalizeParams } from "game/core/params_core";
+import type { GameParams } from "game/core/params_core";
 
 const log = Logger("CAMPAIGN");
 const COLL_REPORTS = "battle_reports";
@@ -82,6 +83,12 @@ class CampaignApp extends ServiceApp {
     private worldsimAuth = "";
     /** P1.5 biz gRPC bearer token (payload-level; empty = fail-closed). */
     private bizToken = "";
+    /** D1 content/params.json (hot-reloadable; defaults match content/params.json). */
+    private params: GameParams = DEFAULT_PARAMS;
+    private paramsFile = "";
+    private paramsSource = "default";
+    private paramsReloads = 0;
+    private paramsLoadedMs = 0;
 
     OnInit(): void {
         const db = LoadDbConfig();
@@ -98,13 +105,23 @@ class CampaignApp extends ServiceApp {
         if (dir !== undefined && dir !== "") {
             this.replayDir = dir;
         }
-        this.resultWait = EnvNumOf("campaign_result_wait", 60);
         this.worldsimAddr = EnvStrOf("worldsim_rpc_addr", "");
         const wsToken = EnvStrOf("worldsim_rpc_token", "");
         this.worldsimAuth = wsToken !== "" ? "Bearer " + wsToken : "";
+        this.resultWait = DEFAULT_PARAMS.limits.battle_result_wait_sec;
+        this.paramsFile = EnvStrOf("campaign_params_file", "");
+        if (this.paramsFile !== "") {
+            const paramsErr = this.LoadParams();
+            if (paramsErr !== "") {
+                log.e("params load failed: " + paramsErr + " (using built-in defaults)");
+            }
+        } else {
+            log.i("campaign_params_file empty; using built-in defaults");
+        }
         log.i("init world=" + this.worldID + " db=" + this.worldDB
             + " mongo=" + (this.connID > 0 ? 1 : 0) + " replay=" + this.replayDir
-            + " wait=" + this.resultWait + "s worldsim=" + (this.worldsimAddr !== "" ? this.worldsimAddr : "-"));
+            + " wait=" + this.resultWait + "s params=" + this.paramsSource + "/r" + this.paramsReloads
+            + " worldsim=" + (this.worldsimAddr !== "" ? this.worldsimAddr : "-"));
     }
 
     OnStart(): void {
@@ -159,6 +176,12 @@ class CampaignApp extends ServiceApp {
         RegDebugCmd("GARRISON_ENSURE", (arg: string): void => {
             skynet.retpack(this.OnGarrisonEnsure(arg !== undefined ? arg : ""));
         });
+        RegDebugCmd("CAMPAIGN_PARAMS", (_arg: string): void => {
+            skynet.retpack(this.OnParams());
+        });
+        RegDebugCmd("CAMPAIGN_PARAMS_RELOAD", (_arg: string): void => {
+            skynet.retpack(this.OnParamsReload());
+        });
         this.StartBizGrpc();
         log.i("CAMPAIGN_READY");
     }
@@ -172,6 +195,7 @@ class CampaignApp extends ServiceApp {
             "CampaignReset", "CampaignReplay", "CampaignReport", "CampaignWait",
             "CampaignStatus", "ArmyEnsure", "ArmyState", "ArmyMarch",
             "ArmyEvents", "ArmyEngage", "ArmyReset", "GarrisonEnsure",
+            "CampaignParams", "CampaignParamsReload",
         ];
     }
 
@@ -259,7 +283,64 @@ class CampaignApp extends ServiceApp {
         if (method === "GarrisonEnsure") {
             return this.OnGarrisonEnsure(arg);
         }
+        if (method === "CampaignParams") {
+            return this.OnParams();
+        }
+        if (method === "CampaignParamsReload") {
+            return this.OnParamsReload();
+        }
         return "ERR|unknown_method:" + method;
+    }
+
+    /** D1 params: current in-memory params + reload metadata. */
+    private OnParams(): string {
+        return EncodeJsonSafe({
+            ok: true,
+            source: this.paramsSource,
+            file: this.paramsFile,
+            reloads: this.paramsReloads,
+            loaded_ms: this.paramsLoadedMs,
+            params: this.params,
+        });
+    }
+
+    /** D1 params hot reload: re-read content/params.json without restarting the service. */
+    private OnParamsReload(): string {
+        const err = this.LoadParams();
+        if (err !== "") {
+            return "ERR|" + err;
+        }
+        return this.OnParams();
+    }
+
+    /** Reads + validates campaign_params_file; keeps the previous params on any failure. */
+    private LoadParams(): string {
+        if (this.paramsFile === "") {
+            return "params_file_not_configured";
+        }
+        const text = ReadFileAll(this.paramsFile);
+        if (text === "") {
+            return "params_file_missing:" + this.paramsFile;
+        }
+        if (this.codec === undefined) {
+            return "params_codec_missing";
+        }
+        const raw = this.codec.decode(text);
+        if (raw === undefined) {
+            return "params_bad_json";
+        }
+        const res = NormalizeParams(raw);
+        if (res.errors.length > 0) {
+            return "params_invalid:" + res.errors[0];
+        }
+        this.params = res.params;
+        this.paramsSource = "file";
+        this.paramsReloads += 1;
+        this.paramsLoadedMs = WallMs();
+        this.resultWait = this.params.limits.battle_result_wait_sec;
+        log.i("params loaded file=" + this.paramsFile + " reloads=" + this.paramsReloads
+            + " wait=" + this.resultWait + "s");
+        return "";
     }
 
     /**
@@ -360,7 +441,7 @@ class CampaignApp extends ServiceApp {
             return "ERR|duplicate_request_pending:" + bid;
         }
 
-        const plan = BuildPlanFromLineup(lineup);
+        const plan = BuildPlanFromLineup(lineup, this.params);
         for (let i = 0; i < plan.length; i++) {
             const res = this.CallBattleOrch("BattleOrchSpawn", SpawnPayload(plan[i]));
             if (res.indexOf("OK|") !== 0) {
@@ -423,7 +504,7 @@ class CampaignApp extends ServiceApp {
             return "ERR|report_not_found:" + bid;
         }
         const summary = SummarizeReport(doc);
-        const reward = RewardFor(summary);
+        const reward = RewardFor(summary, this.params);
         profile.gold = NumOf(profile.gold, 0) + reward.gold;
         profile.exp = NumOf(profile.exp, 0) + reward.exp;
         profile.battles = NumOf(profile.battles, 0) + 1;
@@ -551,7 +632,7 @@ class CampaignApp extends ServiceApp {
         if (role <= 0) {
             return "ERR|bad_role";
         }
-        if (StageAnchor(stage) === undefined) {
+        if (StageAnchor(stage, this.params) === undefined) {
             return "ERR|bad_stage";
         }
         if (this.mongo === undefined) {
@@ -625,7 +706,7 @@ class CampaignApp extends ServiceApp {
             return "ERR|army_busy";
         }
         const to = { x: x, y: y };
-        const pointErr = ValidateMarch(to);
+        const pointErr = ValidateMarch(to, this.params);
         if (pointErr !== "") {
             return "ERR|march_" + pointErr;
         }
@@ -643,7 +724,7 @@ class CampaignApp extends ServiceApp {
             return "ERR|profile_save_failed";
         }
         const ids = MarchRequestIDs(rid, army.sources);
-        const targets = MarchTargets(to, SourceCount(army.sources));
+        const targets = MarchTargets(to, SourceCount(army.sources), this.params);
         let eta = 0;
         const count = SourceCount(army.sources);
         for (let i = 0; i < count; i++) {
@@ -789,7 +870,7 @@ class CampaignApp extends ServiceApp {
         if (!ValidateRequestId(rid)) {
             return "ERR|bad_request_id";
         }
-        if (StageAnchor(stage) === undefined) {
+        if (StageAnchor(stage, this.params) === undefined) {
             return "ERR|bad_stage";
         }
         const lineup = ParseLineup(parts[3]);
@@ -836,11 +917,11 @@ class CampaignApp extends ServiceApp {
             return "ERR|garrison_busy";
         }
         if (army.pos === undefined || garrison.pos === undefined
-            || !InContact(army.pos, garrison.pos, 100)) {
+            || !InContact(army.pos, garrison.pos, this.params.world.contact_radius)) {
             return "ERR|not_at_stage";
         }
         const cells = LineupDeploy(role, lineup);
-        const garrisonPlan = GarrisonSpawnPlan(stage, garrison.pos);
+        const garrisonPlan = GarrisonSpawnPlan(stage, garrison.pos, this.params);
         for (let i = 0; i < garrisonPlan.length; i++) {
             cells.push({
                 source: garrisonPlan[i].source,
@@ -908,7 +989,7 @@ class CampaignApp extends ServiceApp {
         if (role <= 0) {
             return "ERR|bad_role";
         }
-        if (StageAnchor(stage) === undefined) {
+        if (StageAnchor(stage, this.params) === undefined) {
             return "ERR|bad_stage";
         }
         if (this.mongo === undefined) {
@@ -958,8 +1039,9 @@ class CampaignApp extends ServiceApp {
         // Spawn only on first materialisation: BattleOrchSpawn is keyed by
         // request_id=bos-<world>-<source>, so re-spawning after a march would
         // send home coordinates and trip worldsim request_conflict.
+        const home = this.params.world.army_home;
         if (army.sources === undefined || SourceCount(army.sources) === 0) {
-            const plan = ArmySpawnPlan(role, ARMY_HOME);
+            const plan = ArmySpawnPlan(role, this.params);
             for (let i = 0; i < plan.length; i++) {
                 const res = this.CallBattleOrch("BattleOrchSpawn", SpawnPayload(plan[i]));
                 if (res.indexOf("OK|") !== 0) {
@@ -969,8 +1051,8 @@ class CampaignApp extends ServiceApp {
             profile.army = {
                 role: role,
                 sources: sources,
-                home: { x: ARMY_HOME.x, y: ARMY_HOME.y },
-                pos: { x: ARMY_HOME.x, y: ARMY_HOME.y },
+                home: { x: home.x, y: home.y },
+                pos: { x: home.x, y: home.y },
                 status: "idle",
                 march: {},
                 arrived: {},
@@ -987,10 +1069,10 @@ class CampaignApp extends ServiceApp {
             army.role = role;
         }
         if (army.home === undefined) {
-            army.home = { x: ARMY_HOME.x, y: ARMY_HOME.y };
+            army.home = { x: home.x, y: home.y };
         }
         if (army.pos === undefined) {
-            army.pos = { x: ARMY_HOME.x, y: ARMY_HOME.y };
+            army.pos = { x: home.x, y: home.y };
         }
         if (army.status === undefined) {
             army.status = "idle";
@@ -1021,7 +1103,7 @@ class CampaignApp extends ServiceApp {
         // every /api/army poll; after a world reset use GARRISON_ENSURE/ARMY_RESET.
         if (existing !== undefined && existing.sources !== undefined) {
             if (existing.pos === undefined) {
-                const anchor = StageAnchor(stage);
+                const anchor = StageAnchor(stage, this.params);
                 if (anchor === undefined) {
                     return "ERR|bad_stage";
                 }
@@ -1035,11 +1117,11 @@ class CampaignApp extends ServiceApp {
             }
             return "";
         }
-        const anchor = StageAnchor(stage);
+        const anchor = StageAnchor(stage, this.params);
         if (anchor === undefined) {
             return "ERR|bad_stage";
         }
-        const plan = GarrisonSpawnPlan(stage, anchor);
+        const plan = GarrisonSpawnPlan(stage, anchor, this.params);
         for (let i = 0; i < plan.length; i++) {
             const res = this.CallBattleOrch("BattleOrchSpawn", SpawnPayload(plan[i]));
             if (res.indexOf("OK|") !== 0) {
@@ -1117,7 +1199,7 @@ class CampaignApp extends ServiceApp {
             replayed: replayed,
             battleId: bid,
             report: summary,
-            reward: RewardFor(summary),
+            reward: RewardFor(summary, this.params),
             claimed: profile.claims[key] !== undefined,
             skrp: bid + ".skrp",
             chunks: this.ReplayChunks(bid),

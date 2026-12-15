@@ -11,13 +11,38 @@ import { createIntentBus } from "/vendor/simple-ui/runtime/intents.js";
 import { createI18n } from "/vendor/simple-ui/screens/i18n.js";
 import { createSfx } from "./audio.js";
 import { messages } from "./messages.zh-CN.js";
+import { loadParamsState, reloadParamsState, enemyLineup, initialPlacement } from "./params.js";
+import { createStageRecorder, createDebugOverlay, bindDebugHotkeys, applyReplayDebug, replayDebugState } from "./debug.js";
 
 const SCREEN_BASE = "/vendor/simple-ui/screens/war-table.lineup";
 const ROUTES = { replay: "/", world: "/world.html" };
+const DEBUG = new URLSearchParams(location.search).get("debug") === "1";
+const timings = createStageRecorder();
+timings.mark("page_start");
 
 // 文案目录合并了 vendor 的屏幕目录：bind({ t }) 与本文件的 t 用同一个语言切换点。
 const t = createI18n(messages);
 const sfx = createSfx();
+
+// D1 参数来自 campaign（/api/params）；加载失败时用内置兜底。
+const bootParams = await loadParamsState();
+let params = bootParams.params;
+let paramsMeta = {
+  source: bootParams.source,
+  file: bootParams.file || "",
+  reloads: bootParams.reloads || 0,
+  loadedMs: bootParams.loadedMs || 0,
+  error: bootParams.error || "",
+};
+timings.mark("params_loaded", { source: paramsMeta.source });
+
+const errors = [];
+window.addEventListener("error", (e) => pushError("window: " + (e.message || e.type)));
+window.addEventListener("unhandledrejection", (e) => pushError("promise: " + (e.reason)));
+function pushError(text) {
+  errors.push(String(text).slice(0, 300));
+  if (errors.length > 50) errors.shift();
+}
 
 // 首次手势解锁音频；M 切换静音（本地持久化）。
 window.addEventListener("pointerdown", () => sfx.unlock(), { once: true });
@@ -39,12 +64,8 @@ const HEROES = [
   { id: 3, name: t("wt.lineup.hero.3.name"), glyph: t("wt.lineup.hero.3.glyph"), tone: "accent", role: t("wt.lineup.hero.3.role") },
 ];
 
-// Fixed P0 opponent (mirrors campaign_srv BuildEnemyLineup).
-const ENEMY = [
-  { unitId: 4, row: 2, col: 6 },
-  { unitId: 5, row: 4, col: 6 },
-  { unitId: 6, row: 6, col: 6 },
-];
+// 敌方阵型来自 params.battle.enemy_lineup（与 campaign_srv 同源）。
+let ENEMY = enemyLineup(params);
 
 const state = {
   profile: null,
@@ -60,11 +81,7 @@ const state = {
   msgTone: null,
 };
 let selected = 1;
-let placed = {
-  1: { row: 4, col: 1 },
-  2: { row: 2, col: 2 },
-  3: { row: 6, col: 2 },
-};
+let placed = initialPlacement(params);
 let api = null;
 
 // ---------- 屏幕挂载：vendor 骨架 + 渲染器 ----------
@@ -259,8 +276,6 @@ function onIntent(name, payload) {
 }
 
 // ---------- intent bus：开战（幂等重试 + 刷新续取）/ 领奖 ----------
-const PENDING_TTL_MS = 15 * 60 * 1000;
-const BATTLE_DEADLINE_MS = 120 * 1000;
 const waited = (ms) => t("wt.waited", { seconds: Math.round(ms / 1000) });
 
 // 控制流（串行 / 幂等键 / 重试 / 持久化续取）在 vendor 的 runtime/intents.js；
@@ -270,9 +285,9 @@ const bus = createIntentBus({
     "battle.start": {
       idempotent: { prefix: "web-" },
       guard: () => allPlaced(),
-      persist: { key: "wt.pending", ttlMs: PENDING_TTL_MS },
-      deadlineMs: BATTLE_DEADLINE_MS,
-      intervalMs: 4000,
+      persist: { key: "wt.pending", ttlMs: params.limits.pending_ttl_ms },
+      deadlineMs: params.limits.battle_deadline_ms,
+      intervalMs: params.limits.battle_retry_ms,
       // 刷新续取：先恢复布阵与文案，再沿用同一 request_id 继续等结果
       onResume: ({ payload }) => {
         applyLineup(payload.lineup);
@@ -284,6 +299,10 @@ const bus = createIntentBus({
         render();
       },
       attempt: async ({ payload, elapsedMs, attempt: nth, resumed }) => {
+        if (nth === 1) {
+          timings.beginWait("battle");
+          timings.mark(resumed ? "battle_resumed" : "battle_ordered");
+        }
         if (nth === 1 && !resumed) {
           sfx.play("engage");
           setMsg(t("wt.lineup.msg.starting"));
@@ -315,6 +334,8 @@ const bus = createIntentBus({
     "battle.claim": {
       guard: () => !!state.report && !state.claimed,
       attempt: async () => {
+        timings.beginWait("claim");
+        timings.mark("claim_ordered");
         const res = await fetch("/api/claim", {
           method: "POST",
           headers: { "Content-Type": "application/json" },
@@ -323,6 +344,8 @@ const bus = createIntentBus({
         const data = await res.json();
         if (!res.ok || !data.ok) return { fatal: data.error || `HTTP ${res.status}` };
         state.claimed = true;
+        timings.endWait("claim");
+        timings.mark("claim_done");
         sfx.play(data.replayed ? "click" : "claim");
         state.claimMsg = data.replayed
           ? t("wt.lineup.msg.claimReplayed")
@@ -338,8 +361,12 @@ const bus = createIntentBus({
   },
   onError: (name, err) => {
     if (name === "battle.claim") {
+      timings.endWait("claim");
+      timings.mark("claim_failed");
       state.claimMsg = t("wt.lineup.msg.claimFailed", { error: err.message });
     } else if (err.timeout) {
+      timings.endWait("battle");
+      timings.mark("battle_failed");
       setMsg(t("wt.lineup.msg.timeout"), "bad");
     } else {
       setMsg(t("wt.lineup.msg.engageFailed", { error: err.message }), "bad");
@@ -368,6 +395,8 @@ async function startBattle() {
 }
 
 function applyReport(data) {
+  timings.endWait("battle");
+  timings.mark("report");
   const report = data.report || {};
   state.report = {
     battleId: data.battleId,
@@ -399,12 +428,168 @@ async function loadProfile() {
     if (!res.ok || !data.ok) throw new Error(data.error || `HTTP ${res.status}`);
     state.profile = data.profile;
     state.profileError = "";
+    timings.mark("profile_loaded");
     setMsg("");
   } catch (err) {
     state.profileError = String(err.message || err);
+    pushError("profile: " + state.profileError);
     setMsg(t("wt.lineup.msg.profileFailed", { error: state.profileError }), "bad");
   }
   render();
+}
+
+// ---------- D2 调试模式（?debug=1）：覆盖层 + F2/F3/F5/F6 ----------
+const debugState = { replayMode: "normal", lastHotkey: "", lastResetRole: 0, lastReplay: null };
+let debugOverlay = null;
+
+function replayIframe() {
+  const iframe = document.querySelector('[data-ui="lineup.replay.stage"]');
+  if (!iframe || iframe.hidden) return null;
+  return iframe;
+}
+
+function cycleReplayDebug() {
+  const iframe = replayIframe();
+  if (!iframe) {
+    setMsg(t("wt.debug.noReplay"));
+    render();
+    return null;
+  }
+  const order = ["slow", "step", "normal"];
+  const next = order[(order.indexOf(debugState.replayMode) + 1) % order.length];
+  debugState.replayMode = next;
+  const res = applyReplayDebug(iframe, next);
+  setMsg(t("wt.debug.replayMode", { mode: next }));
+  render();
+  return res;
+}
+
+function jumpToSettled() {
+  const win = params.rewards.win;
+  state.report = {
+    battleId: 0,
+    frames: 0,
+    units: 6,
+    alive: 4,
+    reward: { win: true, gold: win.gold, exp: win.exp },
+    winnerCamp: 0,
+    grade: "A",
+    synthetic: true,
+  };
+  state.claimed = false;
+  state.claimMsg = "";
+  state.replayUrl = "";
+  state.replayError = "";
+  state.replaySkipped = false;
+  setMsg(t("wt.debug.settled"));
+  render();
+  return state.report;
+}
+
+function reloadParams() {
+  return (async () => {
+    try {
+      const next = await reloadParamsState();
+      params = next.params;
+      paramsMeta = {
+        source: next.source,
+        file: next.file,
+        reloads: next.reloads,
+        loadedMs: next.loadedMs,
+        error: "",
+      };
+      ENEMY = enemyLineup(params);
+      setMsg(t("wt.debug.paramsReloaded", { reloads: paramsMeta.reloads }));
+      render();
+      return { ok: true, ...paramsMeta };
+    } catch (err) {
+      const msg = String(err && err.message ? err.message : err);
+      paramsMeta = { ...paramsMeta, error: msg };
+      pushError("params reload: " + msg);
+      setMsg(t("wt.debug.paramsReloadFailed", { error: msg }), "bad");
+      render();
+      return { ok: false, error: msg };
+    }
+  })();
+}
+
+function resetProfile(role) {
+  const targetRole = role > 0 ? role : ROLE;
+  return (async () => {
+    try {
+      const res = await fetch("/api/profile/reset", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ role: targetRole }),
+      });
+      const data = await res.json().catch(() => ({}));
+      if (!res.ok || data.ok === false) throw new Error(data.error || `HTTP ${res.status}`);
+      debugState.lastResetRole = targetRole;
+      if (targetRole === ROLE) {
+        state.profile = null;
+        state.report = null;
+        state.claimed = false;
+        state.claimMsg = "";
+        state.msg = "";
+        await loadProfile();
+      }
+      setMsg(t("wt.debug.profileReset", { role: targetRole }));
+      render();
+      return { ok: true, role: targetRole };
+    } catch (err) {
+      const msg = String(err && err.message ? err.message : err);
+      pushError("profile reset: " + msg);
+      setMsg(t("wt.debug.profileResetFailed", { error: msg }), "bad");
+      render();
+      return { ok: false, error: msg };
+    }
+  })();
+}
+
+function debugSnapshot() {
+  return {
+    screenState: deriveState(),
+    timings: timings.snapshot(),
+    errors: errors.slice(-5),
+    replay: replayDebugState(replayIframe()),
+    params: {
+      source: paramsMeta.source,
+      reloads: paramsMeta.reloads,
+      battle_retry_ms: params.limits.battle_retry_ms,
+      rewards_win_gold: params.rewards.win.gold,
+      enemy: ENEMY.length,
+    },
+    debugState: { ...debugState },
+  };
+}
+
+function debugLines(snap) {
+  const waits = snap.timings.waits || {};
+  return [
+    `DEBUG ?debug=1 state=${snap.screenState}`,
+    `timings elapsed=${snap.timings.elapsedMs}ms wait=${snap.timings.waitMs}ms action=${snap.timings.actionMs}ms ratio=${snap.timings.waitRatio}`,
+    `waits battle=${waits.battleMs ?? 0}ms claim=${waits.claimMs ?? 0}ms pending=${waits.pendingMs ?? 0}ms`,
+    `params ${snap.params.source} reloads=${snap.params.reloads} retry=${snap.params.battle_retry_ms}ms win_gold=${snap.params.rewards_win_gold} enemy=${snap.params.enemy}`,
+    `debug replay=${snap.debugState.replayMode} F2/F3/F5/F6`,
+    `errors ${snap.errors.length}${snap.errors.length ? " last=" + snap.errors[snap.errors.length - 1] : ""}`,
+  ];
+}
+
+function refreshDebugOverlay() {
+  if (!debugOverlay) return;
+  debugOverlay.setText(debugLines(debugSnapshot()));
+}
+
+function initDebugMode() {
+  debugOverlay = createDebugOverlay();
+  bindDebugHotkeys({
+    F2: () => { debugState.lastHotkey = "F2"; debugState.lastReplay = cycleReplayDebug(); },
+    F3: () => { debugState.lastHotkey = "F3"; jumpToSettled(); },
+    F5: () => { debugState.lastHotkey = "F5"; reloadParams(); },
+    F6: () => { debugState.lastHotkey = "F6"; resetProfile(); },
+  });
+  setInterval(refreshDebugOverlay, 500);
+  refreshDebugOverlay();
 }
 
 // ---------- 启动 ----------
@@ -413,7 +598,32 @@ window.__lineup = {
   get state() {
     return state;
   },
+  get params() {
+    return params;
+  },
+  get paramsMeta() {
+    return { ...paramsMeta };
+  },
+  get timings() {
+    return timings.snapshot();
+  },
+  markStage: (name, extra) => timings.mark(name, extra),
+  get debugState() {
+    return { ...debugState };
+  },
+  debugSnapshot,
+  debugActions: {
+    cycleReplayDebug,
+    replaySlow: () => applyReplayDebug(replayIframe(), "slow"),
+    replayStep: () => applyReplayDebug(replayIframe(), "step"),
+    replayNormal: () => applyReplayDebug(replayIframe(), "normal"),
+    jumpToSettled,
+    reloadParams,
+    resetProfile,
+  },
 };
+if (DEBUG) initDebugMode();
+timings.mark("ready");
 render();
 loadProfile();
 bus.resume(); // 有未完成的开战（wt.pending）时，同一 request_id 继续取回

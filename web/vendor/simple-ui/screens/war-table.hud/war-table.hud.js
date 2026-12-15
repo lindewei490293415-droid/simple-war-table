@@ -206,8 +206,11 @@ export function bind(root, { onIntent = () => {}, routes = {}, t = defaultT } = 
     els.replayFrame.hidden = !!replayError || skipped;
     els.replaySkip.hidden = !!replayError || skipped;
     els.replaySkipped.hidden = !skipped;
-    // src 由 BFF 下发；夹具里为空时不设 src，避免截图基线里出现错误页
-    if (showReplay && !replayError && !skipped && data.replayUrl) els.replayFrame.src = data.replayUrl;
+    // src 由 BFF 下发；夹具里为空时不设 src，避免截图基线里出现错误页。
+    // 同一 URL 不重复赋值：宿主每次状态刷新都会调 render，重设 src 会反复重载回放 iframe。
+    if (showReplay && !replayError && !skipped && data.replayUrl) {
+      if (els.replayFrame.getAttribute("src") !== data.replayUrl) els.replayFrame.src = data.replayUrl;
+    }
 
     // log：增量语义是 append，这里按 fixture 全量重绘（产品侧自己裁剪到 14 行）
     els.log.textContent = "";

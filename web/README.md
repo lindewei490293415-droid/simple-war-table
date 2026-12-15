@@ -138,8 +138,32 @@ simple-ui 的 `src/cli/copy-scan.js`，与 `ui check` 共用。
 - 验收：`e2e/p1.ps1` PASS；table 900094（胜/评级 B/163 帧，路径/到达演出/跳过回放/
   领奖飘字均触发）、lineup 900095（败/评级 C/80 帧）；`[WT-P1] PASS gold=1500 exp=460`。
 
+## D1/D2 参数化与调试模式（2026-12-15）
+
+- **参数**：`web/params.js` 启动读取 `/api/params`（失败回退内置 `FALLBACK_PARAMS`，
+  单测保证与 `content/params.json` 一致）。table/lineup 消费阵型预设/默认阵型/敌方阵容/
+  初始站位/接触半径/奖励（F3 测试态）/轮询与重试时序（`limits.*`）；`defaultFormationLineup`、
+  `formationList`、`enemyLineup`、`initialPlacement` 为纯函数可单测。
+- **`?debug=1` 覆盖层**：`web/debug.js` + `web/debug.css`；table 显示 FPS/帧时 p95/世界流帧数/
+  实体分类计数/状态机/L1 stats/阶段耗时/参数源/最近错误；lineup 显示状态/耗时/参数/错误。
+  普通模式（无 debug）不挂载覆盖层、不绑定 F1~F6。
+- **快捷键（table）**：F1 实体/标签调试（L1 名牌切换为 `cls#idx x,y` 调试标签）；
+  F2 回放 slow(0.5×)→step(暂停单帧)→normal；F3 跳到结算测试态（synthetic，不落账）；
+  F4 一键向最近未攻破据点下令行军（保持 worldsim 位置权威，走真实 `/api/march`）；
+  F5 调 `/api/params/reload` 热重载并重建阵型/轮询；F6 `POST /api/profile/reset`
+  重置档案（e2e 用 `__wt.debugRole=26046` 隔离）。lineup 支持 F2/F3/F5/F6。
+- **阶段耗时**：`createStageRecorder` 记录 `page_start/params_loaded/ready/login_done/
+  world_connected/first_frame/march_ordered/march_arrived/engage_ordered/report/
+  claim_ordered/claim_done`；等待（march+battle+claim）与操作时间/占比写入
+  `window.__wt.timings`（lineup 为 `window.__lineup.timings`）；`__wt.setStageHook(fn)`
+  暴露阶段回调，`table_check.mjs --shots-dir` 在阶段时间戳自动截图。
+- **e2e 实测**（2026-12-15）：table 900100（145 帧，total 46.8s / wait 31.2s / action 15.6s /
+  ratio 0.666，调试覆盖层与 F1~F6 全断言）、lineup 900101（108 帧，total 15.3s）。
+- **simple-ui `8ce6e29`**：HUD/lineup 的 `replayFrame.src` 仅在 URL 变化时赋值，
+  避免宿主每次 render 重载回放 iframe（F2 依赖 `__b3dReady`）。
+
 ## 下一步
 
 1. 战争桌增强：拖放/英雄池、多套阵容、城市点击详情、镜头跟随军团。
-2. P1.5：BFF→campaign 换正式服务 API（偿还 21038 调试控制台）。
+2. C1 战前风险选择 / C4 防挫败 / C3 三关重排 / C2 轻量消费出口 / C5 挑战（docs/09）。
 3. P2：battle3d 实时注入/镜头过渡。

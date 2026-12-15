@@ -80,6 +80,9 @@ cd ../..
 | 已实现 | POST | `/api/march` | P1.1 行军：`{role,request_id,to:{x,y}}` → `WorldSimMove` ×3 |
 | 已实现 | GET | `/api/army/events` | P1.1 到达事实：`?role=&since=` → `events/arrived` |
 | 已实现 | POST | `/api/engage` | P1.2 布阵开战：`{role,request_id,stage,lineup[3]}` → Deploy + 6v6 + 回放 |
+| 已实现 | GET | `/api/params` | D1 当前参数（透传 campaign `CampaignParams`，含 source/reloads） |
+| 已实现 | POST | `/api/params/reload` | D1 热重载 `content/params.json`（透传 `CampaignParamsReload`；失败 409 保留旧值） |
+| 已实现 | POST | `/api/profile/reset` | 调试 F6：`{role}` → `CAMPAIGN_RESET` → `{ok, role}` |
 | 已实现 | GET | `/` `/art/**` | 静态 Web / simple-art 资产 |
 | 计划 | POST | `/api/march` | 军团 → 目的地；幂等 `request_id` |
 | 计划 | GET | `/api/battle/:id/stream` | WS：SKRP2 尾部/网关战斗流 |
@@ -119,7 +122,7 @@ BFF 本身不需要新接口：campaign_srv 打出真实 6v6 后，`.skrp` 用 `
   是幂等键，重复请求返回 `replayed=true`、金币/经验不重复加。
 - 实测：battle 900031 胜利 / 101 帧 / 6 单位；lineup 页金 130→230、经验 40→70；
   重复 claim 后仍 230/70；分块取回的 `.skrp` md5 与容器文件一致。
-- 慢战斗：campaign 同步等 60s（`campaign_result_wait`），超时/待定返回 504
+- 慢战斗：campaign 同步等 `limits.battle_result_wait_sec`（`content/params.json`，默认 60s；旧 `campaign_result_wait` 已迁移），超时/待定返回 504
   `{code:"pending",battle_id}`；`pair_busy`/`world_unit_busy` 返回 409 `{code:"busy"}`，
   客户端用同一 `request_id` 重试即可（campaign 按 request_id 幂等）。
 
@@ -128,7 +131,7 @@ campaign 的 sngo 业务 gRPC（`-campaign`，默认 `127.0.0.1:21039`）：unar
 `/sngo.bridge.Business/Call` + 自定义 JSON codec `sno-json`；请求载荷
 `{"token","arg"}`（`arg` 与旧调试命令参数逐字节一致，响应文本也一致）。鉴权为载荷级
 共享 token（`-campaign-token`，默认读 env `CAMPAIGN_TOKEN`；须与 campaign.ini 的
-`biz_token` 一致，campaign 未配置时 fail-closed）。16 个方法与 `CAMPAIGN_*`/`ARMY_*`
+`biz_token` 一致，campaign 未配置时 fail-closed）。18 个方法与 `CAMPAIGN_*`/`ARMY_*`
 调试命令一一对应（方法面见 `docs/08-p15-campaign-api.md` §2.2）；连接惰性建立、
 自动重连，`Unavailable` 重试一次（全部命令幂等）。宿主机需先建隧道（容器内
 21039 监听 0.0.0.0）：

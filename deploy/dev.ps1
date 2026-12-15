@@ -70,6 +70,11 @@ function Sync-Artifacts() {
         if ($LASTEXITCODE -ne 0) {
             Fail "scp campaign.ini failed"
         }
+        Step "sync content/params.json"
+        & scp @ScpArgs "content/params.json" "root@$HostName`:$Remote/config/params.json"
+        if ($LASTEXITCODE -ne 0) {
+            Fail "scp params.json failed"
+        }
         & scp @ScpArgs "deploy/launcher/campaign" "root@$HostName`:$Remote/launcher/"
         if ($LASTEXITCODE -ne 0) {
             Fail "scp launcher failed"
