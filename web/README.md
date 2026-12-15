@@ -83,6 +83,36 @@
 语言切换点）。`ui test:product` 的宿主模式会拦适配器里的硬编码中文——扫描逻辑在
 simple-ui 的 `src/cli/copy-scan.js`，与 `ui check` 共用。
 
+## L1 世界名牌（2026-12-15，simple-ui docs/18 S4 / G3）
+
+- 新增 `web/world-projection.js`（纯逻辑）：world 流 `frame`（keyframe/enter/update/leave，
+  按 `changed_mask` 合并、generation 变大整体替换）→ L1 view-model（`source: "world"`，
+  只出 `name` 标签：`w:<index>:<generation>#name`；world 域不出 hp/damage/markers，D6）。
+  单测：`node --test e2e/world_projection.test.mjs`（5 条，含 `validateWorldModel` 校验）。
+- 名称（D3-b 短期口径）：按实体事实（`classify` + 等级）静态映射到 `wt.world.name.*`
+  文案键（`web/messages.zh-CN.js`）。说明：gateway 世界流把 worldsim `source_index` 重映射为
+  稠密 client index，流里没有 `source_index`；等上游 worldsim `name_key`（D3-a）落地后替换
+  `nameKeyForEntity` 即可。
+- `table.js` 挂载 `/vendor/simple-ui/runtime/l1/renderer.js`：`toWorld=(x,y)→(x-HALF, 0, y-HALF)`、
+  elevation 130 / textHeight 56 / density 64px；每个 world `frame` 投影后 `setViewModel`，
+  rAF 里 `l1.update(now, camera, w, h)`。L0 的 mesh/旗标/选中环不变；`window.__wt` 新增
+  `worldVm` / `worldTable` / `l1` 供 e2e 断言。
+- 验收（G3）：`e2e/table_check.mjs` 断言军团名牌存在、id 跨行军稳定、到达后位置跟随
+  （实测 `[WT-TABLE] PASS`，见 `e2e/README.md`）。
+
+## L1 世界名牌（S4，2026-12-15）
+
+- `web/world-projection.js`：world 流 delta → L1 view-model 的纯逻辑投影（无 DOM/Three）：
+  keyframe 重建、enter 全量、update 按 `changed_mask` 合并、leave 移除、generation 变大整体替换；
+  D3 短期口径 (b)：按实体事实（分类 + 等级）映射静态 `wt.world.name.*` textKey，
+  worldsim `name_key` 落地后替换 `nameKeyForEntity`。
+- `web/table.js` 接 `/vendor/simple-ui/runtime/l1/renderer.js`：每帧把 view-model 交给渲染器，
+  rAF 里 `l1.update(now, camera, w, h)`；world 域只出 name 标签（不画血条/伤害/标记，D6）。
+  `window.__wt` 暴露 `worldVm` / `worldTable` / `l1` 供 e2e。
+- 验收：`node --test e2e/world_projection.test.mjs`（5/5）；`e2e/p1.ps1` 浏览器分支
+  `table_check.mjs` G3 断言通过（900086：23 labels / 10 names / 6 army 名牌 id 稳定、3 个位置更新；
+  `[WT-TABLE] PASS`、`[WT-P1] PASS`）。
+
 ## 下一步
 
 1. 战争桌增强：拖放/英雄池、多套阵容、城市点击详情、镜头跟随军团。

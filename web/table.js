@@ -14,6 +14,8 @@ import * as THREE from "three";
 import { bind } from "/vendor/simple-ui/screens/war-table.hud/war-table.hud.js";
 import { createIntentBus } from "/vendor/simple-ui/runtime/intents.js";
 import { createI18n } from "/vendor/simple-ui/screens/i18n.js";
+import { createL1Renderer } from "/vendor/simple-ui/runtime/l1/renderer.js";
+import { createWorldTable, projectWorldViewModel, classifyEntity as classify } from "./world-projection.js";
 import { messages } from "./messages.zh-CN.js";
 
 const SCREEN_BASE = "/vendor/simple-ui/screens/war-table.hud";
@@ -236,6 +238,28 @@ const grid = new THREE.GridHelper(WORLD, 40, tok('--color-border-strong'), 0x1a2
 grid.position.y = 1;
 scene.add(grid);
 
+// ---------- L1 世界名牌（simple-ui runtime/l1，docs/18 S4） ----------
+// 宿主只做「world 流 delta → view-model」投影（./world-projection.js），
+// 渲染（实例化名牌/裁剪/插值）全部在 vendor 的 l1 渲染器里；L0 的 mesh/旗标仍归本页。
+const worldTable = createWorldTable();
+let lastWorldVm = { frameId: 0, source: "world", labels: [], markers: [] };
+const l1 = createL1Renderer({
+  t,
+  style: getComputedStyle(document.documentElement),
+  toWorld: (x, y, out) => out.set(x - HALF, 0, y - HALF),
+  capacity: { labels: 512, glyphs: 4096, markers: 256 },
+  elevation: { name: 130, hp: 90, damage: 140, selection: 2, marker: 2 },
+  textHeight: 56,
+  hpWidth: 150,
+  hpHeight: 16,
+  selectionSize: 150,
+  markerSize: 120,
+  maxVisible: 256,
+  densityCellPx: 64,
+  interpolationMs: 100,
+});
+scene.add(l1.object);
+
 window.addEventListener("resize", () => {
   renderer.setSize(host.clientWidth, host.clientHeight);
   camera.aspect = host.clientWidth / host.clientHeight;
@@ -319,16 +343,7 @@ const matGarrison = new THREE.MeshLambertMaterial({ color: tok('--color-status-b
 const matNpc = new THREE.MeshLambertMaterial({ color: tok('--color-status-accent') });
 const matOther = new THREE.MeshLambertMaterial({ color: tok('--color-text-muted') });
 
-function classify(d) {
-  // BFF 的 worldEntity 用 omitempty：color/state 为 0 时字段缺失（proto3 零值）。
-  const c = d.c || 0;
-  const lv = d.lv || 0;
-  if (c === 0 && lv === 1) return "army";
-  if (c === 1 && lv === 1) return "garrison";
-  if (c === 0) return "city";
-  if (c >= 4) return "npc";
-  return "other";
-}
+// 实体分类在 ./world-projection.js（投影与 mesh 共用同一份 classify）。
 
 function makeMesh(cls, d) {
   let mesh;
@@ -707,11 +722,15 @@ function handleStream(msg) {
         meshes.delete(idx);
       }
     }
+    worldTable.applyFrame(msg);
     for (const d of msg.deltas || []) {
       if (d.op === 2) entities.delete(d.i);
       else entities.set(d.i, d);
       applyDelta(d, !!msg.key);
     }
+    const frameId = typeof msg.frame === "number" && msg.frame > 0 ? msg.frame : lastWorldVm.frameId + 1;
+    lastWorldVm = projectWorldViewModel(worldTable, frameId);
+    l1.setViewModel(lastWorldVm, performance.now());
     render();
   } else if (msg.type === "notice") {
     log("notice reason=" + msg.notice?.reason + " " + (msg.notice?.detail || ""));
@@ -723,6 +742,7 @@ function handleStream(msg) {
 // ---------- 渲染循环 ----------
 function tick() {
   refreshMarkers();
+  l1.update(performance.now(), camera, host.clientWidth, host.clientHeight);
   renderer.render(scene, camera);
   requestAnimationFrame(tick);
 }
@@ -750,6 +770,9 @@ window.__wt = {
   get state() { return state; },
   get entities() { return entities; },
   get meshes() { return meshes; },
+  get worldVm() { return lastWorldVm; },
+  get worldTable() { return worldTable; },
+  get l1() { return l1; },
   classify,
   get armyFlag() { return armyFlag; },
   selectArmy,

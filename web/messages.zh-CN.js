@@ -14,6 +14,16 @@ export const messages = {
   "wt.waited": "已等待 {seconds}s",
 
   // ---- table.js（战争桌） ----
+  // L1 世界域名牌（docs/18 S4；D3-b 短期按实体事实映射，worldsim name_key 落地后替换）
+  "wt.world.name.army": "军团",
+  "wt.world.name.garrison": "守军",
+  "wt.world.name.city": "城市",
+  "wt.world.name.city2": "城市 Lv2",
+  "wt.world.name.city3": "城市 Lv3",
+  "wt.world.name.city4": "城市 Lv4",
+  "wt.world.name.npc": "野怪",
+  "wt.world.name.other": "单位",
+
   "wt.table.formation.defense": "守阵 · 实测可胜",
   "wt.table.formation.balanced": "均衡 · P0.5",
   "wt.table.formation.aggressive": "激进 · 前压",

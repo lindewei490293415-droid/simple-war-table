@@ -4,8 +4,10 @@
 > 当前阶段：**P0.1~P0.6 完整回路已跑通**（overlay、world 流、battle3d 回放、真实 6v6、
 > 9×9 布阵/结算、一键 e2e）；**P1 路线 2 的 P1.0 接线 / P1.1 行军 / P1.2 到达 6v6 /
 > P1.3 战争桌 / P1.4 一键 e2e 已跑通**（`/api/army`、`/api/march`、`/api/engage`、
-> `web/table.html`、`e2e/p1.ps1`）。
-> 设计见 [docs/07-p1-wartable.md](docs/07-p1-wartable.md)。
+> `web/table.html`、`e2e/p1.ps1`）。**L1 世界名牌（S1~S4）已落地**：
+> `web/world-projection.js` + `web/vendor/simple-ui/runtime/l1/`，战争桌实体名牌/状态渲染，
+> e2e G3 通过（见 `docs/04-handover.md` 与 simple-ui `docs/18-l1-contract.md`）。
+> 设计见 [docs/07-p1-wartable.md](docs/07-p1-wartable.md)；Demo 评审见 [docs/09-demo-review.md](docs/09-demo-review.md)。
 
 ## 这是什么
 

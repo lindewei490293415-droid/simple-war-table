@@ -1,7 +1,8 @@
 # 09 · Demo 全面评审（sakurai-skill 视角）
 
 > 2026-12-15 · 评审对象：`simple-war-table @ 818e16b`（P0/P1 完整回路）+
-> `simple-ui @ 945c394`（令牌 / 屏幕 / intent bus；L1 S3 已落，S4 产品投影在评审时进行中，不计入本文）。
+> `simple-ui @ 945c394`（令牌 / 屏幕 / intent bus；L1 S3 已落，S4 产品投影在评审时进行中，不计入本文；
+> 评审后 S4 已落地，见 `docs/04-handover.md` §1 item 17）。
 > 方法：读 `F:\workspace_github\sakurai-skill` 的 `SKILL.md` 与 14 个 `references/*.md`，
 > 逐章对照本仓 `web/`、`game/ts/src/`、simple-ui 两屏实现与基线截图（`war-table.hud` 7 态、
 > `war-table.lineup` 5 态）、`e2e/` 与既有实测记录。文中 `#nnn` 为桜井政博视频通し番号

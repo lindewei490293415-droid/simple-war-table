@@ -161,6 +161,46 @@ powershell -NoProfile -File e2e\p1.ps1 -Rebuild        # 先重编 overlay/二�
 > 说明：本次 gate 是手工先在容器里起的，随后才补进 `p1.ps1`；下一次从冷机跑应当由脚本自动拉起。
 > 全栈 e2e 依赖 `gsvip` 容器与 `D:/ssh_key/id_rsa`，属本机开发环境，不在 CI 内。
 
+## L1 世界名牌验收（2026-12-15，simple-ui docs/18 S4 / G3）
+
+`e2e/table_check.mjs` 新增断言（在原有实体分类/canvas 探针之后、开战链路之前/到达之后）：
+
+- **军团名牌存在**：`window.__wt.worldVm.labels` 有 `kind=name` 且 `textKey=wt.world.name.army`
+  的标签；`window.__wt.l1.stats()` 的 `names > 0 && glyphs > 0`（渲染器真的画了名牌）；
+  id 形如 `w:<index>:<generation>#name`。
+- **id 在行军前后稳定**：先走到中转点 `(stageX-600, stageY+400)`（worldsim 跨 run 不自动回
+  home，先离开据点保证下一段确有位移），记录军团名牌 id/坐标；再走到据点 `(stageX, stageY)`，
+  到达后同名 id 全部仍在且 generation 不变。
+- **位置跟随更新**：到达后等待 world 流（gateway reload 1s）把名牌坐标追到 `state.army.pos`
+  （±2 世界单位），并断言至少一个军团名牌坐标发生变化。
+
+投影纯逻辑单测：`node --test e2e/world_projection.test.mjs`（5 条）。
+
+复跑（`powershell -NoProfile -File e2e\p1.ps1`，2026-12-15，全栈 browser 分支）：
+
+```text
+  ok  L1 世界名牌已绘制 {"labels":23,"names":10,"glyphs":36,"bars":0,"markers":0,"overflow":0}
+  ok  军团名牌存在：w:18:15#name, w:22:21#name, w:26:17#name, w:27:28#name, w:29:12#name, w:33:20#name
+  ok  军团名牌 id 稳定（6 个）且位置已更新（3 个，state=static/static/static/static/static/static）
+  ok  开战 battle=900086 verdict=战败 frames=121 iframe=已嵌入
+[WT-TABLE] PASS
+[WT-LINEUP] PASS battle=900087 frames=108
+[WT-P1] PASS role=26045 stage=1 battle=900086 frames=121 units=6
+```
+
+> 注：当前 worldsim 里还留着历史 `CAMPAIGN_6V6` 单位（8801..8806，分类同为 army/garrison），
+> 所以「军团名牌」断言看到 6 个 id、位移的是玩家军团 3 个；不影响 G3 判据（id 全稳定、有位移）。
+
+## L1 世界名牌验收（S4 / G3，2026-12-15）
+
+- 新增 `e2e/world_projection.test.mjs`（5 条纯逻辑单测）：分类/名称键/priority、`worldTable` 的
+  keyframe/enter/update mask/leave/generation、view-model 契约字段与坐标整数化。
+- `table_check.mjs` 新增 G3 断言：L1 view-model 出现 `wt.world.name.army` 名牌且渲染器
+  `stats().names/glyphs > 0`；军团先到中转点再回据点，名牌 id 跨两段行军稳定、位置跟随到达点。
+- 实测（2026-12-15，`e2e/p1.ps1`）：`[WT-TABLE] PASS` battle=900086（23 labels / 10 names /
+  6 army 名牌 id 稳定、3 个位置更新，L1 stats names=10 glyphs=36 overflow=0）；
+  `[WT-LINEUP] PASS` battle=900087（胜/108 帧）；`[WT-P1] PASS` gold=980 exp=300。
+
 ## 手段
 
 - 复用上游：`simple-battle-go/scripts/e2e-replay.ps1`（录制+转码+页面检查）、

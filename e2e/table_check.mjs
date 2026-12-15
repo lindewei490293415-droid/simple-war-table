@@ -205,6 +205,26 @@ async function main() {
     if (!(probe && probe.lit > 0)) fail(`canvas 探针 lit=${probe && probe.lit}`);
     else ok(`canvas 非空 lit=${probe.lit}/${probe.total} size=${probe.size.join("x")}`);
 
+    // L1 世界名牌（docs/18 S4 / G3）：world 流 → view-model → runtime/l1 渲染器
+    await waitFor(
+        `window.__wt.worldVm && window.__wt.worldVm.labels.some(l => l.kind === 'name' && l.textKey === 'wt.world.name.army')`,
+        "L1 世界 view-model 出现军团名牌",
+        30000,
+    );
+    await waitFor(
+        `window.__wt.l1 && window.__wt.l1.stats().names > 0 && window.__wt.l1.stats().glyphs > 0`,
+        "L1 渲染器绘制世界名牌",
+        15000,
+    );
+    const l1Stats = await evaluate("JSON.stringify(window.__wt.l1.stats())");
+    ok("L1 世界名牌已绘制 " + l1Stats);
+
+    const armyLabelsExpr = `(() => {
+      const vm = window.__wt.worldVm;
+      const list = (vm ? vm.labels : []).filter(l => l.kind === "name" && l.textKey === "wt.world.name.army");
+      return JSON.stringify(list.map(l => ({ id: l.id, index: l.ref.index, generation: l.ref.generation, x: l.x, y: l.y, state: l.state })));
+    })()`;
+
     // 行军链路：先等军团空闲（可能仍在上一段行军），再选中 → 下令 → marching → 到达
     await waitFor(
         `window.__wt.state.army && window.__wt.state.army.status === 'idle'`,
@@ -212,6 +232,39 @@ async function main() {
         60000,
     );
     await evaluate("window.__wt.selectArmy(true)");
+
+    // G3：先走到中转点（worldsim 跨 run 不自动回 home，先离开据点保证下一段确有位移），
+    // 再走回据点；名牌 id 跨两段行军稳定、位置跟随到达点。
+    const wpX = Math.max(0, stageX - 600);
+    const wpY = Math.min(4000, stageY + 400);
+    await evaluate(`window.__wt.orderMarch(${wpX}, ${wpY})`);
+    await waitFor(
+        `window.__wt.state.army && window.__wt.state.army.status === 'idle'
+         && Math.abs(window.__wt.state.army.pos.x - ${wpX}) <= 1
+         && Math.abs(window.__wt.state.army.pos.y - ${wpY}) <= 1`,
+        "军团到达中转点",
+    );
+    await waitFor(
+        `(() => {
+          const a = window.__wt.state.army;
+          const vm = window.__wt.worldVm;
+          if (!a || !a.pos || !vm) return false;
+          return vm.labels.some(l => l.kind === "name" && l.textKey === "wt.world.name.army"
+            && Math.abs(l.x - a.pos.x) <= 2 && Math.abs(l.y - a.pos.y) <= 2);
+        })()`,
+        "军团名牌跟随中转点",
+        30000,
+    );
+    const armyBefore = JSON.parse(await evaluate(armyLabelsExpr));
+    if (!armyBefore.length) {
+        fail("军团名牌缺失（worldVm 无 wt.world.name.army 标签）");
+    } else {
+        for (const l of armyBefore) {
+            if (!/^w:\d+:\d+#name$/.test(l.id)) fail(`军团名牌 id 非法: ${l.id}`);
+        }
+        ok(`军团名牌存在：${armyBefore.map((l) => l.id).join(", ")}`);
+    }
+
     await evaluate(`window.__wt.orderMarch(${stageX}, ${stageY})`);
     await waitFor(
         `window.__wt.state.army && window.__wt.state.army.status === 'marching'`,
@@ -226,6 +279,33 @@ async function main() {
         "军团到达据点",
     );
     ok(`军团到达 (${stageX},${stageY})`);
+
+    // G3：军团名牌跟随到达位置（gateway world 流 1s reload，需等待 view-model 追上）
+    await waitFor(
+        `(() => {
+          const a = window.__wt.state.army;
+          const vm = window.__wt.worldVm;
+          if (!a || !a.pos || !vm) return false;
+          return vm.labels.some(l => l.kind === "name" && l.textKey === "wt.world.name.army"
+            && Math.abs(l.x - a.pos.x) <= 2 && Math.abs(l.y - a.pos.y) <= 2);
+        })()`,
+        "军团名牌跟随到达位置",
+        30000,
+    );
+    const armyAfter = JSON.parse(await evaluate(armyLabelsExpr));
+    const afterById = new Map(armyAfter.map((l) => [l.id, l]));
+    const missing = armyBefore.filter((l) => !afterById.has(l.id));
+    const moved = armyBefore.filter((l) => {
+        const a = afterById.get(l.id);
+        return a && (a.x !== l.x || a.y !== l.y);
+    });
+    if (missing.length) {
+        fail(`军团名牌 id 在行军前后不稳定：缺 ${missing.map((l) => l.id).join(", ")}`);
+    } else if (!moved.length) {
+        fail("军团名牌位置未随行军更新");
+    } else {
+        ok(`军团名牌 id 稳定（${armyBefore.length} 个）且位置已更新（${moved.length} 个，state=${armyAfter.map((l) => l.state).join("/")}）`);
+    }
 
     // 布阵面板 + 开战（锚点用契约的 data-ui，不再依赖产品页手写的 id）
     await waitFor("!document.querySelector('[data-ui=\"hud.engage\"]').hidden", "布阵面板出现");
@@ -308,6 +388,11 @@ async function main() {
             counts: JSON.parse(String(counts)),
             claim: claimMsg,
             screenshot: screenshot || "",
+            world: {
+                armyLabels: armyBefore.length,
+                moved: moved.length,
+                l1: JSON.parse(String(l1Stats)),
+            },
             ok: problems.length === 0,
         };
         mkdirSync(dirname(resolve(jsonOut)), { recursive: true });

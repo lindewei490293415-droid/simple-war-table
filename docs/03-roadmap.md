@@ -42,6 +42,8 @@
 | P1.3 3D 战争桌（已完成 2026-12-03） | `web/table.*`（Three.js 沙盘 + world WS + 点选/下令）+ `e2e/table_check.mjs` | headless PASS：分类 army3/city6/npc3/garrison3、engage 900050 胜/173 帧、console 零错误、截图 |
 | P1.4 一键回路（已完成 2026-12-03） | `e2e/p1.ps1`：编排容器/campaign/世界栈/隧道/BFF → `ARMY_RESET` 清记账 → 战争桌浏览器检查（行军→到达→布阵→6v6→battle3d→领奖）→ `build/e2e/p1.json` | `[WT-P1] PASS` + 截图；实测 900060/900063（胜，145/173 帧）、`-SkipBrowser` 900061/900064、`-Reset` 900064 均 PASS |
 
+| P1.6 L1 世界名牌（已完成 2026-12-15） | `web/world-projection.js`（world 流 → simple-ui view-model，D3-b 静态名称表）+ `table.js` 挂载 vendor `runtime/l1` 渲染器 + `e2e/table_check.mjs` G3 断言 + `e2e/world_projection.test.mjs` 5 条单测 | `p1.ps1` PASS：L1 名牌绘制 names=10/glyphs=36、军团名牌 id 跨行军稳定、到达后位置跟随；battle 900086 / lineup 900087 |
+
 > P0.5 的 `CAMPAIGN_FIGHT`（固定 8801~8806）保留为回归用例；`e2e/p0.ps1` 继续守护 P0。
 
 ## P2 · 实时 / 无缝

@@ -126,13 +126,26 @@
    - e2e/deploy：隧道 21038→21039，`campaign.ini` 增 `grpc_port/biz_token`；
    - 判据与实测见 `docs/08-p15-campaign-api.md` §4。
 
+17. L1 契约/渲染器/产品投影落地（2026-12-15，docs/18 S1–S4）：
+   - simple-ui：S1 契约（`runtime/world-model.js` + 三源 fixtures + `ui check` 第 11 项）、
+     S3 渲染器（`runtime/l1/` 名牌/血条/伤害数字/标记，bench 2000 实体 59.9fps /
+     CPU p95 8.6~9.2ms / 7 calls，docs/16 §8）、S4 产品对接文档；经 `vendor:web` 同步到
+     `web/vendor/simple-ui/runtime/l1/`；
+   - 产品：`web/world-projection.js`（world 流 delta → view-model 纯逻辑，D3-b 静态名称映射）+
+     `web/table.js` 接 `runtime/l1` 渲染器；`e2e/table_check.mjs` 增加 G3 断言
+     （军团名牌存在 / id 跨两段行军稳定 / 位置跟随到达点）；
+   - 实测：`node --test e2e/world_projection.test.mjs` 5/5；`[WT-TABLE] PASS` battle=900086
+     （23 labels / 10 names / 6 army 名牌 id 稳定、3 个位置更新）；`[WT-LINEUP] PASS`
+     battle=900087；`[WT-P1] PASS` gold=980 exp=300。
+
 ## 2. 当前状态
 
 | 项 | 状态 |
 |---|---|
 | 运行代码 | **P0.1~P0.6 完整回路**（campaign/布阵/结算/e2e + world 流 + battle3d） |
 | P1 | **路线 2**（worldsim 权威）；P1.0~P1.4 已完成（接线/行军/6v6/战争桌/一键 e2e）；**P1.5 已完成**（BFF↔campaign 正式服务 API，偿还 D16，见 docs/08） |
-| 设计/交接文档 | 完成（本目录 + `07-p1-wartable.md`） |
+| 设计/交接文档 | 完成（本目录 + `07-p1-wartable.md`；`09-demo-review.md` 为 sakurai-skill 视角的 demo 评审） |
+| L1 世界标签 | S1~S4 已落地（契约/渲染器/产品投影/G3 e2e，docs/18）；S5（battle3d 换契约）可选未开始 |
 | 上游 submodule | 已钉（见 `versions.json` / `git submodule status`） |
 | overlay 构建脚本 | 已实现 `build.ps1`（全量 212 Lua；tslua `7.1.0+da9ae99`） |
 | BFF / Web | 登录/world、回放、6v6、布阵/发奖、e2e 均已实现；章节/成长未开始 |
@@ -316,6 +329,8 @@ powershell -NoProfile -File e2e\p0.ps1 -KeepServices     # 保留脚本起 BFF/�
 | worldsim 幂等键序 | cjson 键序跨进程不稳曾致 `request_conflict` | 已修（`9040a71` 规范化 JSON）；升级前旧台账清一次 |
 | P1 守军平衡 | 守军 4/5/6 强于玩家 1/2/3，多数阵型为负 | col2 rows 0/4/8 可胜；数值调参留 P3 内容表 |
 | P1 快照延迟 | worldsim `--out` 1s 级 | P1 可接受；P2 换实时尾部 |
+| worldsim 跨 run 不回 home | `ARMY_RESET` 只清 campaign 记账；worldsim 单位仍停在上次到达点（`p1.ps1` 默认不 `-Reset`） | e2e 断言位移时先走中转点再回据点（`table_check` 已如此）；要干净世界用 `p1.ps1 -Reset` |
+| 世界域名称（D3） | gateway 世界流把 source_index 重映射成稠密 client index，流里没有 source_index | 产品按实体事实（classify+level）静态映射 `wt.world.name.*`；上游 worldsim `name_key`（D3-a）落地后替换 `nameKeyForEntity` |
 | BFF 转码 exit 5 | BFF 由 **agent/CI 工具会话**拉起时，它 spawn 的 `server_replay.mjs` 可能 `exit status 5` 且无 stderr（会话结束后子进程被拦截）；同一会话内起的 BFF 正常 | 转码失败先看 `build/bff.log`；BFF 请在**普通终端**（或同一命令会话内）启动，`-node` 用绝对路径 |
 | P1 行军 `eta_ms=0` | `eta_ms` 是 worldsim `remain_ms` 汇总；单位已在目标点时为 0 | 不要用 `eta_ms>0` 判到达；轮询 `/api/army/events` 看 `status=idle`+`pos` |
 | Fyne 尺寸 | 4000×3000 vs 4000×4000 | 本仓主客户端是 Web；Fyne 仅调试 |
