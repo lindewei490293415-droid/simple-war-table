@@ -49,6 +49,8 @@
 | [docs/05-decisions.md](docs/05-decisions.md) | D1~D12 决策记录 |
 | [docs/06-upstream.md](docs/06-upstream.md) | submodule 版本、bump 流程、跨仓改动归属 |
 | [docs/07-p1-wartable.md](docs/07-p1-wartable.md) | **P1 战争桌（路线 2）设计与任务拆解** |
+| [docs/08-p15-campaign-api.md](docs/08-p15-campaign-api.md) | P1.5 BFF↔campaign 正式服务 API（biz gRPC + token） |
+| [docs/09-demo-review.md](docs/09-demo-review.md) | **Demo 全面评审（sakurai-skill 视角）：问题、原则与落地路线** |
 | [AGENTS.md](AGENTS.md) | 给 AI/新协作者的硬规则与踩坑 |
 
 > 调研源头是 `simple-server` 的
