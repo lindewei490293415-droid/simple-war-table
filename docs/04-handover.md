@@ -138,6 +138,16 @@
      （23 labels / 10 names / 6 army 名牌 id 稳定、3 个位置更新）；`[WT-LINEUP] PASS`
      battle=900087；`[WT-P1] PASS` gold=980 exp=300。
 
+18. B1 玩家语言/引导 + B3 零素材音效（2026-12-15）：
+   - simple-ui（`7539aff`）：HUD/lineup 文案玩家化（第 1~5 步、阵型/结果/回放标签），
+     role/同步/异常收进 `?debug=1`；夹具/manifest/截图基线同步（ui check 0/0、语义 197+162、
+     基线 12/12）；
+   - 产品：阵型/提示/日志结果标签玩家化；pending 显示「已等待 N 秒」；据点 chip 显示
+     「据点 N · 已清 x/y」；`web/audio.js`（WebAudio 合成，无音频资产，首次手势解锁，
+     M 静音持久化）+ table/lineup 接入；e2e 加音效断言、lineup 战报标签兼容；
+   - 实测 `e2e/p1.ps1` PASS：table 900090（战败/123 帧）、lineup 900091（胜/118 帧），
+     音效 `played=1`、console/异常为零；`[WT-P1] PASS gold=1240 exp=380`。
+
 ## 2. 当前状态
 
 | 项 | 状态 |

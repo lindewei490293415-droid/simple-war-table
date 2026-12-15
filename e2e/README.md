@@ -201,6 +201,14 @@ powershell -NoProfile -File e2e\p1.ps1 -Rebuild        # 先重编 overlay/二�
   6 army 名牌 id 稳定、3 个位置更新，L1 stats names=10 glyphs=36 overflow=0）；
   `[WT-LINEUP] PASS` battle=900087（胜/108 帧）；`[WT-P1] PASS` gold=980 exp=300。
 
+## B1/B3 验收（2026-12-15）
+
+- `table_check.mjs` 断言音效层 `window.__wt.audio.stats().played > 0`；`lineup_check.mjs`
+  断言 `window.__lineup.audio`。headless 无用户手势时 AudioContext 不解锁，但播放意图仍记录，
+  不报 console 错误。
+- 实测 `e2e/p1.ps1` PASS：table battle=900090（战败/123 帧）、lineup battle=900091（胜/118 帧），
+  `[WT-P1] PASS gold=1240 exp=380`，音效 `played=1`、console/异常为零。
+
 ## 手段
 
 - 复用上游：`simple-battle-go/scripts/e2e-replay.ps1`（录制+转码+页面检查）、

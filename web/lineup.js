@@ -9,6 +9,7 @@
 import { bind } from "/vendor/simple-ui/screens/war-table.lineup/war-table.lineup.js";
 import { createIntentBus } from "/vendor/simple-ui/runtime/intents.js";
 import { createI18n } from "/vendor/simple-ui/screens/i18n.js";
+import { createSfx } from "./audio.js";
 import { messages } from "./messages.zh-CN.js";
 
 const SCREEN_BASE = "/vendor/simple-ui/screens/war-table.lineup";
@@ -16,6 +17,17 @@ const ROUTES = { replay: "/", world: "/world.html" };
 
 // 文案目录合并了 vendor 的屏幕目录：bind({ t }) 与本文件的 t 用同一个语言切换点。
 const t = createI18n(messages);
+const sfx = createSfx();
+
+// 首次手势解锁音频；M 切换静音（本地持久化）。
+window.addEventListener("pointerdown", () => sfx.unlock(), { once: true });
+window.addEventListener("keydown", () => sfx.unlock(), { once: true });
+window.addEventListener("keydown", (e) => {
+  if (e.key === "m" || e.key === "M") {
+    const muted = sfx.toggleMuted();
+    setMsg(t(muted ? "wt.lineup.msg.audioOff" : "wt.lineup.msg.audioOn"));
+  }
+});
 
 const ROWS = 9;
 const PLAYER_MAX_COL = 3;
@@ -79,13 +91,6 @@ function allPlaced() {
   return [1, 2, 3].every((id) => placed[id]);
 }
 
-function lineupText() {
-  return [1, 2, 3]
-    .filter((id) => placed[id])
-    .map((id) => `${id},${placed[id].row},${placed[id].col}`)
-    .join(";");
-}
-
 function setMsg(text, tone = null) {
   state.msg = text;
   state.msgTone = tone;
@@ -100,6 +105,7 @@ function onCell(row, col) {
   const occupant = occupantOf(row, col);
   if (occupant === selected) {
     delete placed[selected];
+    sfx.play("click");
     render();
     return;
   }
@@ -109,6 +115,7 @@ function onCell(row, col) {
     if (!placed[occupant]) delete placed[occupant];
   }
   placed[selected] = { row, col };
+  sfx.play("select");
   setMsg("");
   render();
 }
@@ -127,6 +134,7 @@ function randomLineup() {
   state.claimMsg = "";
   state.replayUrl = "";
   state.replayError = "";
+  sfx.play("click");
   setMsg(t("wt.lineup.msg.randomized"));
   render();
 }
@@ -152,7 +160,7 @@ function hintText(screenState) {
       return t("wt.lineup.hint.settled");
     default:
       return allPlaced()
-        ? t("wt.lineup.hint.placed", { lineup: lineupText() })
+        ? t("wt.lineup.hint.placed")
         : t("wt.lineup.hint.editing");
   }
 }
@@ -215,6 +223,7 @@ function onIntent(name, payload) {
   switch (name) {
     case "lineup.selectHero":
       selected = Number(payload.heroId);
+      sfx.play("click");
       render();
       break;
     case "lineup.place":
@@ -267,6 +276,7 @@ const bus = createIntentBus({
       },
       attempt: async ({ payload, elapsedMs, attempt: nth, resumed }) => {
         if (nth === 1 && !resumed) {
+          sfx.play("engage");
           setMsg(t("wt.lineup.msg.starting"));
           render();
         }
@@ -304,6 +314,7 @@ const bus = createIntentBus({
         const data = await res.json();
         if (!res.ok || !data.ok) return { fatal: data.error || `HTTP ${res.status}` };
         state.claimed = true;
+        sfx.play(data.replayed ? "click" : "claim");
         state.claimMsg = data.replayed
           ? t("wt.lineup.msg.claimReplayed")
           : t("wt.lineup.msg.claimDone", { gold: data.reward.gold, exp: data.reward.exp });
@@ -361,6 +372,7 @@ function applyReport(data) {
   state.claimMsg = data.claimed ? t("wt.lineup.msg.reportClaimed") : "";
   state.replayError = data.replay_error || "";
   state.replayUrl = data.replay_error ? "" : `/art/experiments/battle3d/index.html?battle=0&t=${Date.now()}`;
+  sfx.play(report.winnerCamp === 0 ? "win" : report.winnerCamp === 1 ? "lose" : "click");
   if (data.profile) state.profile = data.profile;
   setMsg(data.replay_error ? t("wt.lineup.msg.replayError", { error: data.replay_error }) : "", data.replay_error ? "bad" : null);
 }
@@ -385,6 +397,12 @@ async function loadProfile() {
 }
 
 // ---------- 启动 ----------
+window.__lineup = {
+  audio: sfx,
+  get state() {
+    return state;
+  },
+};
 render();
 loadProfile();
 bus.resume(); // 有未完成的开战（wt.pending）时，同一 request_id 继续取回

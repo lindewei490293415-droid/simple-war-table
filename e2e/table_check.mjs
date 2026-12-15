@@ -232,6 +232,15 @@ async function main() {
         60000,
     );
     await evaluate("window.__wt.selectArmy(true)");
+    // B3：音效层不引入资产，但每次玩家动作都要经过它；headless 未解锁 AudioContext
+    // 也应记录播放意图（不报错、不阻塞）。
+    await waitFor(
+        "window.__wt.audio && window.__wt.audio.stats().played > 0",
+        "音效层已触发",
+        10000,
+    );
+    const audioStats = await evaluate("JSON.stringify(window.__wt.audio.stats())");
+    ok("音效层已触发 " + audioStats);
 
     // G3：先走到中转点（worldsim 跨 run 不自动回 home，先离开据点保证下一段确有位移），
     // 再走回据点；名牌 id 跨两段行军稳定、位置跟随到达点。
@@ -393,6 +402,7 @@ async function main() {
                 moved: moved.length,
                 l1: JSON.parse(String(l1Stats)),
             },
+            audio: JSON.parse(String(audioStats)),
             ok: problems.length === 0,
         };
         mkdirSync(dirname(resolve(jsonOut)), { recursive: true });

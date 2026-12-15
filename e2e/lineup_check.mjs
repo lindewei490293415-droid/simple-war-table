@@ -180,6 +180,12 @@ async function main() {
     await evaluate("document.querySelector('[data-ui=\"lineup.engage.start\"]').click()");
     ok("点击开战");
     await waitFor(
+        "window.__lineup && window.__lineup.audio && window.__lineup.audio.stats().played > 0",
+        "音效层已触发",
+        10000,
+    );
+    ok("音效层已触发 " + (await evaluate("JSON.stringify(window.__lineup.audio.stats())")));
+    await waitFor(
         "!document.querySelector('[data-ui=\"lineup.result\"]').hidden && document.querySelector('[data-ui=\"lineup.result.verdict\"]').textContent !== '—'",
         "开战返回战报",
         120000,
@@ -191,10 +197,10 @@ async function main() {
     const units = Number(await evaluate("document.querySelector('[data-ui=\"lineup.result.units\"]').textContent"));
     const alive = Number(await evaluate("document.querySelector('[data-ui=\"lineup.result.alive\"]').textContent"));
     const reward = await evaluate("document.querySelector('[data-ui=\"lineup.result.reward\"]').textContent");
-    ok(`战报 ${battle} verdict=${verdict} frames=${frames} units=${units} alive=${alive} reward=${reward}`);
+    ok(`${battle} verdict=${verdict} frames=${frames} units=${units} alive=${alive} reward=${reward}`);
     if (!(frames > 0)) fail(`frames=${frames}`);
     if (units !== 6) fail(`units=${units}（期望 6）`);
-    if (!/battle\s+\d+/.test(battle)) fail(`battleId 缺失：${battle}`);
+    if (!/(?:battle|战报)\s*\d+/.test(battle)) fail(`battleId 缺失：${battle}`);
 
     await waitFor(
         "(() => { const s = document.querySelector('[data-ui=\"lineup.replay.stage\"]').getAttribute('src') || ''; return s.includes('/art/experiments/battle3d/index.html'); })()",

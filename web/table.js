@@ -16,19 +16,33 @@ import { createIntentBus } from "/vendor/simple-ui/runtime/intents.js";
 import { createI18n } from "/vendor/simple-ui/screens/i18n.js";
 import { createL1Renderer } from "/vendor/simple-ui/runtime/l1/renderer.js";
 import { createWorldTable, projectWorldViewModel, classifyEntity as classify } from "./world-projection.js";
+import { createSfx } from "./audio.js";
 import { messages } from "./messages.zh-CN.js";
 
 const SCREEN_BASE = "/vendor/simple-ui/screens/war-table.hud";
 const ROUTES = { lineup: "/lineup.html", battle: "/index.html", world: "/world.html" };
+// ?debug=1：显示开发指标（role / 同步帧 / 异常计数），默认只给玩家看必要状态。
+const DEBUG = new URLSearchParams(location.search).get("debug") === "1";
 
 // 文案目录合并了 vendor 的屏幕目录：bind({ t }) 与本文件的 t 用同一个语言切换点。
 const t = createI18n(messages);
+const sfx = createSfx();
+
+// 浏览器自动播放策略：首次用户手势后创建 AudioContext；M 切换静音（本地持久化）。
+window.addEventListener("pointerdown", () => sfx.unlock(), { once: true });
+window.addEventListener("keydown", () => sfx.unlock(), { once: true });
+window.addEventListener("keydown", (e) => {
+  if (e.key === "m" || e.key === "M") {
+    const muted = sfx.toggleMuted();
+    log(t(muted ? "wt.table.log.audioOff" : "wt.table.log.audioOn"));
+  }
+});
 
 // 阵型是数据而不是 HTML：屏幕按 view-model 渲染按钮，宿主只提供清单。
 const FORMATIONS = [
-  { name: t("wt.table.formation.defense"), sub: "col2 rows 0/4/8", lineup: "1,0,2;2,4,2;3,8,2" },
-  { name: t("wt.table.formation.balanced"), sub: "col1/2", lineup: "1,4,1;2,2,2;3,6,2" },
-  { name: t("wt.table.formation.aggressive"), sub: "col3", lineup: "1,4,3;2,2,3;3,6,3" },
+  { name: t("wt.table.formation.defense"), sub: t("wt.table.formation.defenseSub"), lineup: "1,0,2;2,4,2;3,8,2" },
+  { name: t("wt.table.formation.balanced"), sub: t("wt.table.formation.balancedSub"), lineup: "1,4,1;2,2,2;3,6,2" },
+  { name: t("wt.table.formation.aggressive"), sub: t("wt.table.formation.aggressiveSub"), lineup: "1,4,3;2,2,3;3,6,3" },
 ];
 
 // ---------- 通用状态 / 错误收集（e2e 用 __wt） ----------
@@ -41,7 +55,7 @@ window.addEventListener("unhandledrejection", (e) => pushError("promise: " + (e.
 function pushError(text) {
   errors.push(String(text).slice(0, 300));
   if (errors.length > 50) errors.shift();
-  log(text);
+  if (DEBUG) log(String(text).slice(0, 300));
 }
 
 const ROLE_DEFAULT = 26045;
@@ -58,6 +72,7 @@ const state = {
   marching: false,
   marchDone: false,
   engaging: false,     // 开战请求在途
+  engageStartedAt: 0,  // pending 计时起点（玩家可见“已等待 Ns”）
   engagedBattle: 0,
   report: null,        // 战报（投影给屏幕的 battleReport）
   claimed: false,
@@ -122,16 +137,34 @@ function hintText(screenState) {
     case "stale":
       return t("wt.table.hint.stale");
     case "pending":
-      return t("wt.table.hint.pending");
+      return t("wt.table.hint.pending", { seconds: waitedSeconds() });
     case "settled":
       return t("wt.table.hint.settled");
     case "staging":
-      return t("wt.table.hint.staging");
+      return t("wt.table.hint.staging", { stage: nearestGarrison()?.key ?? "—" });
     default:
       return state.selected
         ? t("wt.table.hint.selected")
         : t("wt.table.hint.selectFirst");
   }
+}
+
+function waitedSeconds() {
+  return state.engageStartedAt ? Math.max(0, Math.round((Date.now() - state.engageStartedAt) / 1000)) : 0;
+}
+
+function armyStatusText(status) {
+  if (status === "idle") return t("wt.table.armyState.idle");
+  if (status === "marching") return t("wt.table.armyState.marching");
+  if (status === "battle") return t("wt.table.armyState.battle");
+  return "—";
+}
+
+function stageLabel(near) {
+  if (!near) return t("wt.table.stage.empty");
+  const keys = Object.keys(state.garrisons || {});
+  const cleared = keys.filter((k) => state.garrisons[k]?.defeated).length;
+  return t("wt.table.stage.label", { stage: near.key, cleared: cleared, total: keys.length });
 }
 
 function viewModel(screenState) {
@@ -146,9 +179,9 @@ function viewModel(screenState) {
       keyFrames: state.keyFrames || null,
     },
     profile: { gold: state.profile?.gold ?? null, exp: state.profile?.exp ?? null },
-    armies: a ? [{ name: t("wt.table.army"), status: a.status, pos: a.pos }] : [],
+    armies: a ? [{ name: t("wt.table.army"), status: a.status, statusText: armyStatusText(a.status), pos: a.pos }] : [],
     errors: errors.length,
-    stage: { key: near ? `stage ${near.key}` : "stage —", canEngage: engageReady() },
+    stage: { key: stageLabel(near), canEngage: engageReady() },
     formations: FORMATIONS,
     selectedFormation: lineup,
     battleReport: state.report,
@@ -156,6 +189,7 @@ function viewModel(screenState) {
     replayUrl: state.replayUrl,
     replayError: state.replayError,
     resultMsg: state.resultMsg,
+    debug: DEBUG,
     log: logLines,
   };
 }
@@ -178,6 +212,7 @@ function onIntent(name, payload) {
   switch (name) {
     case "battle.selectFormation":
       lineup = payload.lineup;
+      sfx.play("click");
       render();
       break;
     case "battle.engage":
@@ -490,7 +525,9 @@ function refreshMarkers() {
 }
 
 function selectArmy(on) {
+  if (state.selected === on) return;
   state.selected = on;
+  if (on) sfx.play("select");
   render();
 }
 
@@ -512,7 +549,7 @@ async function login() {
     const data = await api_("POST", "/api/login", { account: "gui1", token: "tok-1" });
     state.session = data.session;
     state.roleId = data.roleId;
-    log(`login ok role=${data.roleId}`);
+    log(t("wt.table.log.enter"));
     openStream(data.session);
     await loadArmy(true);
     selectArmy(false);
@@ -520,7 +557,7 @@ async function login() {
   } catch (err) {
     state.lastError = String(err);
     pushError("login: " + err);
-    log("login failed: " + err);
+    log(t("wt.table.hint.loginFailed", { error: err.message }));
   }
 }
 
@@ -542,6 +579,7 @@ function startPolling() {
       state.army = data.army;
       if (before !== "idle" && data.army?.status === "idle") {
         state.marching = false;
+        sfx.play("arrive");
         log(t("wt.table.log.arrived", { x: Math.round(data.army.pos?.x), y: Math.round(data.army.pos?.y) }));
         loadArmy(false).catch(() => {});
       }
@@ -554,6 +592,10 @@ function startPolling() {
   setInterval(() => {
     loadArmy(false).catch(() => {});
   }, 5200);
+  // pending 期间重绘“已等待 Ns”，让等待有进展感
+  setInterval(() => {
+    if (state.engaging || state.army?.status === "battle") render();
+  }, 1000);
 }
 
 // ---------- intent bus：行军 / 开战 / 领奖 ----------
@@ -585,7 +627,12 @@ const bus = createIntentBus({
         state.army = data.army;
         state.marching = true;
         state.marchDone = false;
-        log(t("wt.table.log.marchAccepted", { requestId: payload.request_id, x: payload.to.x, y: payload.to.y, eta: data.eta_ms }));
+        sfx.play("march");
+        log(t("wt.table.log.marchAccepted", {
+          x: payload.to.x,
+          y: payload.to.y,
+          eta: Math.round((data.eta_ms || 0) / 1000),
+        }));
         render();
         return { done: true, result: data };
       },
@@ -595,6 +642,8 @@ const bus = createIntentBus({
       guard: () => !!lineup && !!nearestGarrison(),
       attempt: async ({ payload }) => {
         state.replayError = "";
+        state.engageStartedAt = Date.now();
+        sfx.play("engage");
         const near = nearestGarrison();
         const data = await api_("POST", "/api/engage", {
           role: ROLE_DEFAULT,
@@ -616,6 +665,7 @@ const bus = createIntentBus({
           battle_id: state.engagedBattle,
         });
         state.claimed = true;
+        sfx.play(data.replayed ? "click" : "claim");
         state.resultMsg = data.replayed
           ? t("wt.table.claim.replayed")
           : t("wt.table.claim.done", { gold: data.reward?.gold ?? 0, exp: data.reward?.exp ?? 0 });
@@ -630,12 +680,13 @@ const bus = createIntentBus({
     render();
   },
   onError: (name, err) => {
+    if (name === "battle.engage") state.engageStartedAt = 0;
     if (name === "battle.claim") {
       state.resultMsg = t("wt.table.claim.failed", { error: err.message });
     } else {
       state.lastError = String(err);
       log(name === "army.march"
-        ? "march failed: " + err.message
+        ? t("wt.table.log.marchFailed", { error: err.message })
         : t("wt.table.log.engageFailed", { error: err.message }));
     }
     render();
@@ -669,9 +720,11 @@ function applyReport(data) {
   };
   state.claimed = !!data.claimed;
   state.resultMsg = "";
+  state.engageStartedAt = 0;
   state.replayError = data.replay_error || "";
   state.replayUrl = data.replay_error ? "" : `/art/experiments/battle3d/index.html?battle=0&t=${Date.now()}`;
-  if (data.replay_error) log("replay_error: " + data.replay_error);
+  sfx.play(report.winnerCamp === 0 ? "win" : report.winnerCamp === 1 ? "lose" : "click");
+  if (data.replay_error) log(t("wt.table.log.replayError", { error: data.replay_error }));
   if (data.profile) state.profile = data.profile;
 }
 
@@ -687,7 +740,7 @@ function openStream(session) {
   ws = new WebSocket(`${proto}://${location.host}/api/world/stream?session=${encodeURIComponent(session)}`);
   ws.onopen = () => {
     state.connected = true;
-    log("websocket open");
+    log(t("wt.table.log.connected"));
   };
   ws.onmessage = (ev) => {
     try {
@@ -702,7 +755,7 @@ function openStream(session) {
   };
   ws.onclose = () => {
     state.connected = false;
-    log("websocket closed, reconnect in 5s");
+    log(t("wt.table.log.disconnected"));
     setTimeout(() => {
       if (state.session) openStream(state.session);
     }, 5000);
@@ -711,7 +764,7 @@ function openStream(session) {
 
 function handleStream(msg) {
   if (msg.type === "hello") {
-    log(`hello pack=${msg.stats?.lastPack} entities=${msg.stats?.entities}`);
+    log(t("wt.table.log.world", { count: msg.stats?.entities ?? 0 }));
   } else if (msg.type === "frame") {
     state.frames += 1;
     if (msg.key) {
@@ -733,9 +786,9 @@ function handleStream(msg) {
     l1.setViewModel(lastWorldVm, performance.now());
     render();
   } else if (msg.type === "notice") {
-    log("notice reason=" + msg.notice?.reason + " " + (msg.notice?.detail || ""));
+    log(t("wt.table.log.notice"));
   } else if (msg.type === "stream_closed") {
-    log("stream closed: " + (msg.detail || ""));
+    log(t("wt.table.log.streamClosed"));
   }
 }
 
@@ -767,6 +820,8 @@ function probe() {
 window.__wt = {
   ready: false,
   errors,
+  debug: DEBUG,
+  audio: sfx,
   get state() { return state; },
   get entities() { return entities; },
   get meshes() { return meshes; },
@@ -786,5 +841,5 @@ window.__wt = {
 };
 window.__wt.ready = true;
 render();
-log("war table ready（P1.3）");
+log(t("wt.table.log.ready"));
 login();

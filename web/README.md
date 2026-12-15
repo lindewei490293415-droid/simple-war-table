@@ -113,6 +113,18 @@ simple-ui 的 `src/cli/copy-scan.js`，与 `ui check` 共用。
   `table_check.mjs` G3 断言通过（900086：23 labels / 10 names / 6 army 名牌 id 稳定、3 个位置更新；
   `[WT-TABLE] PASS`、`[WT-P1] PASS`）。
 
+## B1/B3 玩家引导与音效（2026-12-15）
+
+- **B1 玩家语言/内嵌引导**：阵型、步骤、日志、结果标签全部玩家语言（第 1~5 步；
+  「守势 · 稳阵 / 均衡 · 推进 / 锋矢 · 突击」）；HUD 默认只显示连接/军团/资源，
+  `?debug=1` 才显示 role/同步帧/异常；pending 显示「已等待 N 秒」；据点 chip 显示
+  「据点 N · 已清 x/y」。屏幕文案与可见性来自 simple-ui（commit `7539aff`）。
+- **B3 零素材音效**：`web/audio.js` 用 WebAudio 合成 click/select/march/arrive/engage/
+  win/lose/claim，无音频资产；首次用户手势解锁 AudioContext，`M` 切换静音（localStorage）。
+  `window.__wt.audio` / `window.__lineup.audio` 暴露 `stats()` 供 e2e。
+- 验收：`e2e/p1.ps1` PASS；table 900090（123 帧）、lineup 900091（胜/118 帧），
+  音效层 `played=1`、console/异常为零。
+
 ## 下一步
 
 1. 战争桌增强：拖放/英雄池、多套阵容、城市点击详情、镜头跟随军团。

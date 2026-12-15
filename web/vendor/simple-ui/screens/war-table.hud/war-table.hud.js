@@ -98,7 +98,7 @@ export function bind(root, { onIntent = () => {}, routes = {}, t = defaultT } = 
     // 玩家看 HUD 是为了知道"我的军团现在在哪、在干什么"。
     const armyText = army
       ? t("hud.status.army", {
-          status: army.status ?? "—",
+          status: army.statusText ?? army.status ?? "—",
           x: Math.round(army.pos?.x ?? -1),
           y: Math.round(army.pos?.y ?? -1),
         })
@@ -109,6 +109,14 @@ export function bind(root, { onIntent = () => {}, routes = {}, t = defaultT } = 
     chipText(els.res, state === "stale" ? res + t("common.staleSuffix") : res, state === "stale" ? "bad" : null);
     chipText(els.ws, data.session.frames != null ? t("hud.status.ws", { frames: data.session.frames, keyFrames: data.session.keyFrames }) : t("hud.status.ws.empty"));
     chipText(els.errors, t("hud.status.errors", { count: data.errors ?? 0 }), (data.errors ?? 0) > 0 ? "bad" : null);
+
+    // 玩家界面只保留连接/军团/资源；角色、同步帧、异常计数是开发指标，
+    // 只在宿主显式 debug（?debug=1）或确有异常时出现（docs/09 P12）。
+    const debug = data.debug === true;
+    const errorCount = data.errors ?? 0;
+    els.role.hidden = !debug;
+    els.ws.hidden = !debug;
+    els.errors.hidden = !debug && errorCount === 0;
 
     els.hint.textContent = data.hint ?? "";
     els.stage.textContent = data.stage?.key ?? t("hud.engage.stage.empty");
