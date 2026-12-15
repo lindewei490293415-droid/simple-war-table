@@ -145,7 +145,7 @@
 | 运行代码 | **P0.1~P0.6 完整回路**（campaign/布阵/结算/e2e + world 流 + battle3d） |
 | P1 | **路线 2**（worldsim 权威）；P1.0~P1.4 已完成（接线/行军/6v6/战争桌/一键 e2e）；**P1.5 已完成**（BFF↔campaign 正式服务 API，偿还 D16，见 docs/08） |
 | 设计/交接文档 | 完成（本目录 + `07-p1-wartable.md`；`09-demo-review.md` 为 sakurai-skill 视角的 demo 评审） |
-| L1 世界标签 | S1~S4 已落地（契约/渲染器/产品投影/G3 e2e，docs/18）；S5（battle3d 换契约）可选未开始 |
+| L1 世界标签 | S1~S4 已落地（契约/渲染器/产品投影/G3 e2e，docs/18）；S5 评估完成：不换契约（battle3d 保持回放链自绘 HUD，见 simple-ui docs/18 §8） |
 | 上游 submodule | 已钉（见 `versions.json` / `git submodule status`） |
 | overlay 构建脚本 | 已实现 `build.ps1`（全量 212 Lua；tslua `7.1.0+da9ae99`） |
 | BFF / Web | 登录/world、回放、6v6、布阵/发奖、e2e 均已实现；章节/成长未开始 |
