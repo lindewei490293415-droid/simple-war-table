@@ -68,6 +68,8 @@ export function bind(root, { onIntent = () => {}, routes = {}, t = defaultT } = 
     claim: q(root, '[data-ui="lineup.result.claim"]'),
     claimMsg: q(root, '[data-ui="lineup.result.claimMsg"]'),
     replay: q(root, '[data-ui="lineup.replay"]'),
+    replaySkip: q(root, '[data-ui="lineup.replay.skip"]'),
+    replaySkipped: q(root, '[data-ui="lineup.replay.skipped"]'),
     replayError: q(root, '[data-ui="lineup.replay.error"]'),
     replayFrame: q(root, '[data-ui="lineup.replay.stage"]'),
     engageRoot: q(root, '[data-ui="lineup.engage"]'),
@@ -89,6 +91,7 @@ export function bind(root, { onIntent = () => {}, routes = {}, t = defaultT } = 
   els.start.addEventListener("click", () => onIntent("battle.start", {}));
   els.claim.addEventListener("click", () => onIntent("battle.claim", {}));
   els.reload.addEventListener("click", () => onIntent("profile.reload", {}));
+  els.replaySkip.addEventListener("click", () => onIntent("battle.skipReplay", {}));
   // routes 由宿主提供真实地址：骨架里的 #xxx 只是占位，宿主不传就保持占位。
   for (const a of root.querySelectorAll('.ui-navlink[data-ui^="lineup.nav."]')) {
     const page = a.dataset.ui.replace("lineup.nav.", "");
@@ -223,7 +226,8 @@ export function bind(root, { onIntent = () => {}, routes = {}, t = defaultT } = 
     if (showResult) {
       const camp = report.winnerCamp;
       const v = t(camp === CAMP_WIN ? "common.verdict.win" : camp === CAMP_LOSE ? "common.verdict.lose" : "common.verdict.draw");
-      els.verdict.textContent = v;
+      const grade = report.grade ? t("common.grade", { grade: report.grade }) : "";
+      els.verdict.textContent = grade ? v + " · " + grade : v;
       els.verdict.className =
         "lineup-verdict" +
         (camp === CAMP_WIN ? " lineup-verdict--win" : camp === CAMP_LOSE ? " lineup-verdict--lose" : " lineup-verdict--draw");
@@ -241,10 +245,13 @@ export function bind(root, { onIntent = () => {}, routes = {}, t = defaultT } = 
     const showReplay = state === "settled" && !!report;
     els.replay.hidden = !showReplay;
     const replayError = data.replayError ?? "";
+    const skipped = data.replaySkipped === true;
     els.replayError.hidden = !replayError;
     els.replayError.textContent = replayError ? t("lineup.replay.error", { error: replayError }) : "";
-    els.replayFrame.hidden = !!replayError;
-    if (showReplay && !replayError && data.replayUrl) els.replayFrame.src = data.replayUrl;
+    els.replayFrame.hidden = !!replayError || skipped;
+    els.replaySkip.hidden = !!replayError || skipped;
+    els.replaySkipped.hidden = !skipped;
+    if (showReplay && !replayError && !skipped && data.replayUrl) els.replayFrame.src = data.replayUrl;
   }
 
   return { render, _STATE_VISIBLE: STATE_VISIBLE };

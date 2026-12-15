@@ -66,6 +66,8 @@ export function bind(root, { onIntent = () => {}, routes = {}, t = defaultT } = 
     claimBtn: q(root, '[data-ui="battle.claim"]'),
     resultMsg: q(root, '[data-ui="hud.result.msg"]'),
     replay: q(root, '[data-ui="hud.replay"]'),
+    replaySkip: q(root, '[data-ui="hud.replay.skip"]'),
+    replaySkipped: q(root, '[data-ui="hud.replay.skipped"]'),
     replayError: q(root, '[data-ui="hud.replay.error"]'),
     replayFrame: q(root, '[data-ui="hud.replay.stage"]'),
     log: q(root, '[data-ui="hud.log"]'),
@@ -79,6 +81,7 @@ export function bind(root, { onIntent = () => {}, routes = {}, t = defaultT } = 
   let lastData = null; // 最近一次 render 的数据；事件回调从这里取值（事件不能持有闭包外局部变量）
   els.engageBtn.addEventListener("click", () => onIntent("battle.engage", { lineup: lastData?.selectedFormation ?? null }));
   els.claimBtn.addEventListener("click", () => onIntent("battle.claim", {}));
+  els.replaySkip.addEventListener("click", () => onIntent("battle.skipReplay", {}));
   q(root, '[data-ui="app.reload"]').addEventListener("click", () => onIntent("app.reload", {}));
   // 导航链接保留原生跳转语义（不 preventDefault），同时派发 nav.goto 让宿主可拦截。
   // routes 由宿主提供真实地址：骨架里的 #xxx 只是占位，宿主不传就保持占位。
@@ -144,6 +147,7 @@ export function bind(root, { onIntent = () => {}, routes = {}, t = defaultT } = 
       }
       els.engageBtn.disabled =
         state === "pending" || !data.selectedFormation || (state === "settled" && !data.canEngage);
+      els.engageBtn.textContent = state === "settled" && data.canEngage ? t("hud.engage.retry") : t("hud.engage.submit");
       const msg = state === "pending" ? t("hud.msg.pending") : data.selectedFormation ? t("hud.msg.formationSelected") : "";
       els.engageMsg.textContent = msg;
       els.engageMsg.classList.toggle("hud-screen__msg--ok", state === "staging" && !!data.selectedFormation);
@@ -156,7 +160,8 @@ export function bind(root, { onIntent = () => {}, routes = {}, t = defaultT } = 
     if (showResult) {
       const camp = report.winnerCamp;
       const verdict = t(camp === CAMP_WIN ? "common.verdict.win" : camp === CAMP_LOSE ? "common.verdict.lose" : "common.verdict.draw");
-      els.verdict.textContent = verdict;
+      const grade = report.grade ? t("common.grade", { grade: report.grade }) : "";
+      els.verdict.textContent = grade ? verdict + " · " + grade : verdict;
       els.verdict.className =
         "hud-screen__verdict" + (camp === CAMP_WIN ? " hud-screen__verdict--win" : camp === CAMP_LOSE ? " hud-screen__verdict--lose" : " hud-screen__verdict--draw");
       els.stats.textContent = "";
@@ -195,11 +200,14 @@ export function bind(root, { onIntent = () => {}, routes = {}, t = defaultT } = 
     const showReplay = state === "settled" && !!report;
     els.replay.hidden = !showReplay;
     const replayError = data.replayError ?? "";
+    const skipped = data.replaySkipped === true;
     els.replayError.hidden = !replayError;
     els.replayError.textContent = replayError ? t("hud.replay.error", { error: replayError }) : "";
-    els.replayFrame.hidden = !!replayError;
+    els.replayFrame.hidden = !!replayError || skipped;
+    els.replaySkip.hidden = !!replayError || skipped;
+    els.replaySkipped.hidden = !skipped;
     // src 由 BFF 下发；夹具里为空时不设 src，避免截图基线里出现错误页
-    if (showReplay && !replayError && data.replayUrl) els.replayFrame.src = data.replayUrl;
+    if (showReplay && !replayError && !skipped && data.replayUrl) els.replayFrame.src = data.replayUrl;
 
     // log：增量语义是 append，这里按 fixture 全量重绘（产品侧自己裁剪到 14 行）
     els.log.textContent = "";

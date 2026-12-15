@@ -17,6 +17,7 @@ export const messages = {
   "common.verdict.lose": "战败",
   "common.verdict.draw": "平局",
   "common.reward": "{gold} 金 / {exp} 经验",
+  "common.grade": "评级 {grade}",
   "common.staleSuffix": " · 旧",
   "common.nav.world": "世界流",
 
@@ -40,6 +41,7 @@ export const messages = {
   "hud.status.errors": "异常 {count}",
   "hud.engage.title": "据点战",
   "hud.engage.submit": "开战",
+  "hud.engage.retry": "再战",
   "hud.engage.stage.empty": "据点 —",
   "hud.msg.formationSelected": "已选阵型，可开战。",
   "hud.msg.pending": "战斗结算中，最多等待 60 秒…",
@@ -49,6 +51,8 @@ export const messages = {
   "hud.result.row.alive": "存活",
   "hud.result.row.reward": "奖励",
   "hud.replay.title": "战斗回放（可先领奖）",
+  "hud.replay.skip": "跳过回放",
+  "hud.replay.skipped": "已跳过回放；结果与奖励不受影响。",
   "hud.replay.error": "回放加载失败：{error}",
 
   // ---- war-table.lineup ----
@@ -71,6 +75,8 @@ export const messages = {
   "lineup.result.row.reward": "奖励",
   "lineup.result.battle": "战报 {battleId}",
   "lineup.replay.title": "战斗回放",
+  "lineup.replay.skip": "跳过回放",
+  "lineup.replay.skipped": "已跳过回放；结果与奖励不受影响。",
   "lineup.replay.error": "战报已出，但回放加载失败：{error}",
   "lineup.cell.enemy": "敌",
   "lineup.cell.enemyTitle": "敌方单位 R{row}C{col}",

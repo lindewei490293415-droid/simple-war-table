@@ -198,6 +198,7 @@ async function main() {
     const alive = Number(await evaluate("document.querySelector('[data-ui=\"lineup.result.alive\"]').textContent"));
     const reward = await evaluate("document.querySelector('[data-ui=\"lineup.result.reward\"]').textContent");
     ok(`${battle} verdict=${verdict} frames=${frames} units=${units} alive=${alive} reward=${reward}`);
+    if (!verdict.includes("评级")) fail(`战报缺少评级：${verdict}`);
     if (!(frames > 0)) fail(`frames=${frames}`);
     if (units !== 6) fail(`units=${units}（期望 6）`);
     if (!/(?:battle|战报)\s*\d+/.test(battle)) fail(`battleId 缺失：${battle}`);

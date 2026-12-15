@@ -281,6 +281,8 @@ async function main() {
         15000,
     );
     ok("军团行军中（marching）");
+    await waitFor("window.__wt.fx && window.__wt.fx.path === true", "行军路径已显示", 10000);
+    ok("行军路径已显示");
     await waitFor(
         `window.__wt.state.army && window.__wt.state.army.status === 'idle'
          && Math.abs(window.__wt.state.army.pos.x - ${stageX}) <= 1
@@ -288,6 +290,12 @@ async function main() {
         "军团到达据点",
     );
     ok(`军团到达 (${stageX},${stageY})`);
+    await waitFor(
+        "window.__wt.fx && window.__wt.fx.bursts > 0",
+        "到达演出已触发",
+        10000,
+    );
+    ok("到达演出已触发 " + (await evaluate("JSON.stringify(window.__wt.fx)")));
 
     // G3：军团名牌跟随到达位置（gateway world 流 1s reload，需等待 view-model 追上）
     await waitFor(
@@ -334,10 +342,19 @@ async function main() {
     const alive = await evaluate("document.querySelector('[data-ui=\"hud.result.alive\"]').textContent");
     const iframeSrc = await evaluate("document.querySelector('[data-ui=\"hud.replay.stage\"]').getAttribute('src') || ''");
     ok(`开战 battle=${battleId} verdict=${verdict} frames=${frames} iframe=${iframeSrc ? "已嵌入" : "无"}`);
+    if (!verdict.includes("评级")) fail(`战报缺少评级：${verdict}`);
     if (!iframeSrc.includes("/art/experiments/battle3d/index.html")) {
         const replayError = await evaluate("window.__wt.state.replayError || ''");
         fail(`battle3d iframe 未嵌入（replay_error=${replayError || "无"} src=${iframeSrc || "空"}）`);
     }
+    // B4：跳过回放不影响结果/领奖；跳过 after 播放器已嵌入（上面已断言 src）。
+    await evaluate("document.querySelector('[data-ui=\"hud.replay.skip\"]').click()");
+    await waitFor(
+        "window.__wt.state.replaySkipped === true && document.querySelector('[data-ui=\"hud.replay.stage\"]').hidden",
+        "跳过回放",
+        10000,
+    );
+    ok("跳过回放（iframe 已收起）");
 
     // 领奖（幂等）；失败时带上 claimMsg/lastError，区分服务端错误与 UI 问题。
     await evaluate("window.__wt.claim().catch(() => {})");
@@ -354,6 +371,8 @@ async function main() {
         throw new Error("claim failed");
     }
     ok("领奖 " + claimMsg);
+    await waitFor("window.__wt.fx && window.__wt.fx.toasts > 0", "领奖飘字已触发", 10000);
+    ok("领奖飘字已触发 " + (await evaluate("JSON.stringify(window.__wt.fx)")));
 
     const realErrors = pageErrors.filter((e) => !/Failed to load resource/.test(e));
     if (realErrors.length) {
@@ -403,6 +422,8 @@ async function main() {
                 l1: JSON.parse(String(l1Stats)),
             },
             audio: JSON.parse(String(audioStats)),
+            fx: JSON.parse(String(await evaluate("JSON.stringify(window.__wt.fx || {})"))),
+            grade: await evaluate("window.__wt.state.report?.grade || ''"),
             ok: problems.length === 0,
         };
         mkdirSync(dirname(resolve(jsonOut)), { recursive: true });

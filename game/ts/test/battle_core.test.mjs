@@ -5,6 +5,7 @@ import {
     BuildPlanFromLineup,
     BuildSixV6Plan,
     FormatLineup,
+    GradeFor,
     ParseLineup,
     ParseIntStrict,
     RewardFor,
@@ -48,6 +49,31 @@ test("report summary：6 单位 / 2 阵营 / source 排序 / 存活计数", () =
     assert.equal(summary.alive, 5);
     assert.deepEqual(summary.camps, [0, 1]);
     assert.deepEqual(summary.sources, [8801, 8802, 8803, 8804, 8805, 8806]);
+    assert.deepEqual(summary.aliveByCamp, [2, 3]);
+    assert.equal(summary.grade, "A");
+});
+
+test("grade：S 完胜 / A 主力尚存 / B 险胜 / C 败退", () => {
+    const plan = BuildSixV6Plan();
+    const report = (ownAlive, enemyAlive, winnerCamp) => SummarizeReport({
+        battle_id: 1,
+        status: 1,
+        winner_camp: winnerCamp,
+        frames: 100,
+        final_hash: "",
+        units: plan.map((u, i) => ({
+            source_index: u.source,
+            camp: u.camp,
+            hp: 10,
+            max_hp: 10,
+            alive: u.camp === 0 ? i < ownAlive : i - 3 < enemyAlive,
+        })),
+    });
+    assert.equal(report(3, 0, 0).grade, "S");
+    assert.equal(report(2, 1, 0).grade, "A");
+    assert.equal(report(1, 2, 0).grade, "B");
+    assert.equal(report(1, 2, 1).grade, "C");
+    assert.equal(GradeFor(report(2, 1, 0)), "A");
 });
 
 test("report summary：缺单位或单阵营时 ok=false", () => {

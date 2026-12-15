@@ -209,6 +209,15 @@ powershell -NoProfile -File e2e\p1.ps1 -Rebuild        # 先重编 overlay/二�
 - 实测 `e2e/p1.ps1` PASS：table battle=900090（战败/123 帧）、lineup battle=900091（胜/118 帧），
   `[WT-P1] PASS gold=1240 exp=380`，音效 `played=1`、console/异常为零。
 
+## B2/B4 验收（2026-12-15）
+
+- B2：`table_check.mjs` 断言行军路径 `fx.path=true`、到达演出 `fx.bursts>0`、领奖飘字
+  `fx.toasts>0`；点击/Hover 分支由产品侧实现（画布交互，e2e 以探针与截图为准）。
+- B4：战报 verdict 必须包含「评级」；table 先确认 iframe 已嵌入，再点「跳过回放」并断言
+  `replaySkipped=true` 且 iframe 收起，随后领奖仍成功。
+- 实测 `e2e/p1.ps1` PASS：table 900094（胜/评级 B/163 帧）、lineup 900095（败/评级 C/80 帧），
+  `[WT-P1] PASS gold=1500 exp=460`。
+
 ## 手段
 
 - 复用上游：`simple-battle-go/scripts/e2e-replay.ps1`（录制+转码+页面检查）、

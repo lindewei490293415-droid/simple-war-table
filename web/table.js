@@ -79,6 +79,7 @@ const state = {
   resultMsg: "",
   replayUrl: "",
   replayError: "",
+  replaySkipped: false,
   lastError: "",
 };
 let lineup = "1,0,2;2,4,2;3,8,2";
@@ -139,7 +140,9 @@ function hintText(screenState) {
     case "pending":
       return t("wt.table.hint.pending", { seconds: waitedSeconds() });
     case "settled":
-      return t("wt.table.hint.settled");
+      return state.report?.grade
+        ? t("wt.table.hint.settledGrade", { praise: t("wt.praise." + state.report.grade) })
+        : t("wt.table.hint.settled");
     case "staging":
       return t("wt.table.hint.staging", { stage: nearestGarrison()?.key ?? "—" });
     default:
@@ -188,6 +191,7 @@ function viewModel(screenState) {
     claimed: state.claimed,
     replayUrl: state.replayUrl,
     replayError: state.replayError,
+    replaySkipped: state.replaySkipped,
     resultMsg: state.resultMsg,
     debug: DEBUG,
     log: logLines,
@@ -224,6 +228,11 @@ function onIntent(name, payload) {
     case "app.reload":
       location.reload();
       break;
+    case "battle.skipReplay":
+      state.replaySkipped = true;
+      sfx.play("click");
+      render();
+      break;
     case "nav.goto":
       break; // 真实地址由 routes 注入，保留原生跳转语义
     default:
@@ -247,12 +256,19 @@ scene.fog = new THREE.Fog(tok('--color-surface-base'), 4200, 9000);
 
 const camera = new THREE.PerspectiveCamera(55, host.clientWidth / host.clientHeight, 10, 12000);
 const orbit = { theta: Math.PI * 0.72, phi: 0.98, radius: 3000 };
+const shake = { amp: 0 };
+function addShake(amp) {
+  shake.amp = Math.max(shake.amp, amp);
+}
 function applyCamera() {
   const sinPhi = Math.sin(orbit.phi);
+  const sx = shake.amp > 0 ? (Math.random() * 2 - 1) * shake.amp : 0;
+  const sy = shake.amp > 0 ? (Math.random() * 2 - 1) * shake.amp : 0;
+  const sz = shake.amp > 0 ? (Math.random() * 2 - 1) * shake.amp : 0;
   camera.position.set(
-    Math.cos(orbit.theta) * sinPhi * orbit.radius,
-    Math.cos(orbit.phi) * orbit.radius,
-    Math.sin(orbit.theta) * sinPhi * orbit.radius,
+    Math.cos(orbit.theta) * sinPhi * orbit.radius + sx,
+    Math.cos(orbit.phi) * orbit.radius + sy,
+    Math.sin(orbit.theta) * sinPhi * orbit.radius + sz,
   );
   camera.lookAt(0, 0, 0);
 }
@@ -271,7 +287,38 @@ ground.rotation.x = -Math.PI / 2;
 scene.add(ground);
 const grid = new THREE.GridHelper(WORLD, 40, tok('--color-border-strong'), 0x1a2a3a);
 grid.position.y = 1;
+if (grid.material) {
+  grid.material.transparent = true;
+  grid.material.opacity = 0.45;
+}
 scene.add(grid);
+
+// ---------- B2 交互提示 / 行军路径 / 轻量演出 ----------
+// 判定物（军团/守军/城市）用 hover 环提示可点；行军画一条路径线；
+// 到达/攻破/领奖用零素材几何演出（不引入模型/贴图）。
+const hoverRing = new THREE.Mesh(
+  new THREE.RingGeometry(66, 80, 32),
+  new THREE.MeshBasicMaterial({
+    color: tok('--color-text-primary'),
+    transparent: true,
+    opacity: 0.7,
+    side: THREE.DoubleSide,
+    depthWrite: false,
+  }),
+);
+hoverRing.rotation.x = -Math.PI / 2;
+hoverRing.visible = false;
+scene.add(hoverRing);
+
+const pathLine = new THREE.Line(
+  new THREE.BufferGeometry().setFromPoints([new THREE.Vector3(), new THREE.Vector3()]),
+  new THREE.LineBasicMaterial({ color: tok('--color-status-ok'), transparent: true, opacity: 0.8 }),
+);
+pathLine.visible = false;
+scene.add(pathLine);
+
+const fxStats = { bursts: 0, toasts: 0 };
+const effects = [];
 
 // ---------- L1 世界名牌（simple-ui runtime/l1，docs/18 S4） ----------
 // 宿主只做「world 流 delta → view-model」投影（./world-projection.js），
@@ -314,7 +361,10 @@ renderer.domElement.addEventListener("pointerdown", (e) => {
   renderer.domElement.setPointerCapture(e.pointerId);
 });
 renderer.domElement.addEventListener("pointermove", (e) => {
-  if (!pointer.down) return;
+  if (!pointer.down) {
+    updateHover(e);
+    return;
+  }
   const dx = e.clientX - pointer.x;
   const dy = e.clientY - pointer.y;
   pointer.moved += Math.abs(dx) + Math.abs(dy);
@@ -325,6 +375,11 @@ renderer.domElement.addEventListener("pointermove", (e) => {
     orbit.phi = Math.min(1.35, Math.max(0.18, orbit.phi - dy * 0.004));
     applyCamera();
   }
+});
+renderer.domElement.addEventListener("pointerleave", () => {
+  hoverTarget = null;
+  hoverRing.visible = false;
+  renderer.domElement.style.cursor = "grab";
 });
 renderer.domElement.addEventListener("pointerup", (e) => {
   pointer.down = false;
@@ -347,13 +402,32 @@ function screenRay(e) {
 
 function handleClick(e) {
   if (!state.army) return;
-  screenRay(e);
-  // 先试军团旗 / 据点旗，再试地面。
-  const flagHit = raycaster.intersectObject(armyFlag, true);
-  if (flagHit.length) {
-    selectArmy(true);
-    return;
+  const target = pickTarget(e);
+  if (target) {
+    if (target.type === "army" || (target.type === "entity" && target.rec.cls === "army")) {
+      selectArmy(true);
+      return;
+    }
+    if (target.type === "stage") {
+      const g = state.garrisons[target.stage];
+      if (!g || !g.pos) return;
+      if (!state.selected) {
+        log(t("wt.table.log.selectFirst"));
+        return;
+      }
+      orderMarch(g.pos.x, g.pos.y);
+      return;
+    }
+    if (target.type === "entity") {
+      if (!state.selected) {
+        log(t("wt.table.log.selectFirst"));
+        return;
+      }
+      orderMarch(target.rec.w.x, target.rec.w.y);
+      return;
+    }
   }
+  screenRay(e);
   const point = new THREE.Vector3();
   if (raycaster.ray.intersectPlane(groundPlane, point)) {
     if (!state.selected) {
@@ -367,14 +441,57 @@ function handleClick(e) {
   }
 }
 
+let hoverTarget = null;
+function pickTarget(e) {
+  screenRay(e);
+  const objs = [armyFlag];
+  for (const rec of meshes.values()) objs.push(rec.mesh);
+  for (const flag of stageFlags.values()) objs.push(flag);
+  const hits = raycaster.intersectObjects(objs, true);
+  if (!hits.length) return null;
+  let node = hits[0].object;
+  while (node) {
+    if (node === armyFlag || node.userData?.kind === "army") return { type: "army" };
+    if (node.userData?.rec) return { type: "entity", rec: node.userData.rec };
+    if (node.userData?.kind === "stage") return { type: "stage", stage: node.userData.stage };
+    node = node.parent;
+  }
+  return null;
+}
+
+function updateHover(e) {
+  hoverTarget = pickTarget(e);
+  let p = null;
+  if (hoverTarget?.type === "army") {
+    p = state.army?.pos;
+  } else if (hoverTarget?.type === "entity") {
+    p = hoverTarget.rec.w;
+  } else if (hoverTarget?.type === "stage") {
+    p = state.garrisons[hoverTarget.stage]?.pos;
+  }
+  hoverRing.visible = !!p;
+  if (p) hoverRing.position.set(p.x - HALF, 3, p.y - HALF);
+  renderer.domElement.style.cursor = hoverTarget ? "pointer" : "grab";
+}
+
 // ---------- 实体 mesh 管理 ----------
-const meshes = new Map(); // entity index -> { mesh, cls }
+const meshes = new Map(); // entity index -> { mesh, cls, w:{x,y} }
 const geoCity = new THREE.CylinderGeometry(46, 54, 1, 8);
 const geoArmy = new THREE.ConeGeometry(16, 44, 6);
+// 守军用四棱锥（区别于军团的六棱锥）：颜色之外再加形状差异，色觉用户也能分辨。
+const geoGarrison = new THREE.ConeGeometry(20, 42, 4);
 const geoNpc = new THREE.SphereGeometry(11, 10, 8);
+const edgeGeos = {
+  city: new THREE.EdgesGeometry(geoCity, 30),
+  army: new THREE.EdgesGeometry(geoArmy, 30),
+  garrison: new THREE.EdgesGeometry(geoGarrison, 30),
+  npc: new THREE.EdgesGeometry(geoNpc, 60),
+  other: new THREE.EdgesGeometry(geoNpc, 60),
+};
+const matEdge = new THREE.LineBasicMaterial({ color: 0x05080d, transparent: true, opacity: 0.85 });
 const matCity = new THREE.MeshLambertMaterial({ color: 0x97a3b5 });
-const matArmy = new THREE.MeshLambertMaterial({ color: tok('--color-faction-blue') });
-const matGarrison = new THREE.MeshLambertMaterial({ color: tok('--color-status-bad') });
+const matArmy = new THREE.MeshLambertMaterial({ color: tok('--color-faction-blue'), emissive: 0x04121f });
+const matGarrison = new THREE.MeshLambertMaterial({ color: tok('--color-status-bad'), emissive: 0x1a0508 });
 const matNpc = new THREE.MeshLambertMaterial({ color: tok('--color-status-accent') });
 const matOther = new THREE.MeshLambertMaterial({ color: tok('--color-text-muted') });
 
@@ -391,8 +508,9 @@ function makeMesh(cls, d) {
     mesh = new THREE.Mesh(geoArmy, matArmy);
     mesh.position.y = 22;
   } else if (cls === "garrison") {
-    mesh = new THREE.Mesh(geoArmy, matGarrison);
-    mesh.position.y = 22;
+    mesh = new THREE.Mesh(geoGarrison, matGarrison);
+    mesh.rotation.y = Math.PI / 4;
+    mesh.position.y = 21;
   } else if (cls === "npc") {
     mesh = new THREE.Mesh(geoNpc, matNpc);
     mesh.position.y = 11;
@@ -400,6 +518,9 @@ function makeMesh(cls, d) {
     mesh = new THREE.Mesh(geoNpc, matOther);
     mesh.position.y = 10;
   }
+  const edges = new THREE.LineSegments(edgeGeos[cls] || edgeGeos.other, matEdge);
+  edges.scale.setScalar(1.03);
+  mesh.add(edges);
   scene.add(mesh);
   return mesh;
 }
@@ -419,7 +540,8 @@ function applyDelta(d, full) {
     if (rec) {
       scene.remove(rec.mesh);
     }
-    rec = { mesh: makeMesh(cls, d), cls };
+    rec = { mesh: makeMesh(cls, d), cls: cls, w: { x: d.x, y: d.y } };
+    rec.mesh.userData.rec = rec;
     rec.mesh.position.set(d.x - HALF, rec.mesh.position.y, d.y - HALF);
     meshes.set(d.i, rec);
     return;
@@ -427,8 +549,14 @@ function applyDelta(d, full) {
   // update：按 changed_mask 合并（bit: 1=x 2=y 4=lv 8=c 16=st 32=bid 64=hp）
   const mask = d.mask || 0;
   const p = rec.mesh.position;
-  if (mask & 1) p.x = d.x - HALF;
-  if (mask & 2) p.z = d.y - HALF;
+  if (mask & 1) {
+    p.x = d.x - HALF;
+    rec.w.x = d.x;
+  }
+  if (mask & 2) {
+    p.z = d.y - HALF;
+    rec.w.y = d.y;
+  }
   if (mask & 16) d.st = d.st; // st 仅记录（当前不驱动动画）
 }
 
@@ -446,11 +574,13 @@ function makeFlag(bodyColor) {
   );
   flag.position.set(30, 78, 0);
   g.add(pole, flag);
+  g.userData.flag = flag;
   scene.add(g);
   return g;
 }
 
 const armyFlag = makeFlag(tok('--color-faction-blue'));
+armyFlag.userData.kind = "army";
 const ringGeo = new THREE.RingGeometry(58, 74, 32);
 const selectRing = new THREE.Mesh(
   ringGeo,
@@ -473,6 +603,8 @@ function makeStageFlag(stage, defeated) {
   const old = stageFlags.get(stage);
   if (old) scene.remove(old);
   const g = makeFlag(defeated ? 0x5a6470 : 0xe06c75);
+  g.userData.kind = "stage";
+  g.userData.stage = stage;
   stageFlags.set(stage, g);
   return g;
 }
@@ -503,8 +635,17 @@ function refreshMarkers() {
     destRing.position.set(a.march.to_x - HALF, 2, a.march.to_y - HALF);
     const pulse = 1 + 0.12 * Math.sin(Date.now() / 180);
     destRing.scale.set(pulse, pulse, pulse);
+    if (p) {
+      const pos = pathLine.geometry.attributes.position;
+      pos.setXYZ(0, p.x - HALF, 4, p.y - HALF);
+      pos.setXYZ(1, a.march.to_x - HALF, 4, a.march.to_y - HALF);
+      pos.needsUpdate = true;
+      pathLine.geometry.computeBoundingSphere();
+      pathLine.visible = true;
+    }
   } else {
     destRing.visible = false;
+    pathLine.visible = false;
   }
   selectRing.visible = state.selected && !!p;
   if (state.selected && p) {
@@ -516,11 +657,123 @@ function refreshMarkers() {
   for (const key of Object.keys(garrisons)) {
     const g = garrisons[key];
     let flag = stageFlags.get(key);
-    if (!flag || flag.userData.defeated !== !!g.defeated) {
+    const prevDefeated = flag ? flag.userData.defeated : undefined;
+    if (!flag || prevDefeated !== !!g.defeated) {
       flag = makeStageFlag(key, !!g.defeated);
       flag.userData.defeated = !!g.defeated;
+      if (prevDefeated === false && g.defeated && g.pos) {
+        spawnBurst(g.pos.x, g.pos.y, tok('--color-status-bad'));
+        addShake(5);
+      }
     }
     if (g.pos) flag.position.set(g.pos.x - HALF, 0, g.pos.y - HALF);
+    const body = flag.userData.flag;
+    if (body) body.rotation.y = Math.sin(Date.now() / 260 + Number(key)) * 0.28;
+  }
+}
+
+// ---------- 轻量演出（零素材：环 + 点 + 飘字 + 微震） ----------
+function spawnBurst(x, y, color) {
+  const now = performance.now();
+  const ring = new THREE.Mesh(
+    new THREE.RingGeometry(18, 26, 24),
+    new THREE.MeshBasicMaterial({
+      color: color,
+      transparent: true,
+      opacity: 0.9,
+      side: THREE.DoubleSide,
+      depthWrite: false,
+    }),
+  );
+  ring.rotation.x = -Math.PI / 2;
+  ring.position.set(x - HALF, 3, y - HALF);
+  scene.add(ring);
+  const n = 10;
+  const geo = new THREE.BufferGeometry();
+  const arr = new Float32Array(n * 3);
+  const vel = [];
+  for (let i = 0; i < n; i++) {
+    arr[i * 3] = x - HALF;
+    arr[i * 3 + 1] = 12;
+    arr[i * 3 + 2] = y - HALF;
+    const ang = (Math.PI * 2 * i) / n + Math.random() * 0.4;
+    const sp = 40 + Math.random() * 60;
+    vel.push([Math.cos(ang) * sp, 30 + Math.random() * 40, Math.sin(ang) * sp]);
+  }
+  geo.setAttribute("position", new THREE.BufferAttribute(arr, 3));
+  const pts = new THREE.Points(
+    geo,
+    new THREE.PointsMaterial({ color: color, size: 20, transparent: true, opacity: 0.9, depthWrite: false }),
+  );
+  scene.add(pts);
+  effects.push({ kind: "burst", ring: ring, pts: pts, vel: vel, born: now, last: now, ttl: 800 });
+  fxStats.bursts += 1;
+}
+
+function spawnToast(text, x, y, color) {
+  const canvas = document.createElement("canvas");
+  canvas.width = 420;
+  canvas.height = 96;
+  const g = canvas.getContext("2d");
+  if (!g) return;
+  g.font = "bold 42px 'Microsoft YaHei', 'Segoe UI', sans-serif";
+  g.textAlign = "center";
+  g.textBaseline = "middle";
+  g.lineWidth = 10;
+  g.strokeStyle = "#061018";
+  g.strokeText(text, 210, 52);
+  g.fillStyle = color;
+  g.fillText(text, 210, 52);
+  const tex = new THREE.CanvasTexture(canvas);
+  tex.colorSpace = THREE.SRGBColorSpace;
+  const sprite = new THREE.Sprite(
+    new THREE.SpriteMaterial({ map: tex, transparent: true, depthTest: false, depthWrite: false }),
+  );
+  sprite.scale.set(420, 96, 1);
+  sprite.position.set(x - HALF, 170, y - HALF);
+  scene.add(sprite);
+  effects.push({ kind: "toast", sprite: sprite, born: performance.now(), last: performance.now(), ttl: 1300 });
+  fxStats.toasts += 1;
+}
+
+function updateEffects(now) {
+  for (let i = effects.length - 1; i >= 0; i--) {
+    const e = effects[i];
+    const t = (now - e.born) / e.ttl;
+    if (t >= 1) {
+      scene.remove(e.kind === "burst" ? e.ring : e.sprite);
+      if (e.kind === "burst") {
+        scene.remove(e.pts);
+        e.ring.geometry.dispose();
+        e.ring.material.dispose();
+        e.pts.geometry.dispose();
+        e.pts.material.dispose();
+      } else {
+        e.sprite.material.map.dispose();
+        e.sprite.material.dispose();
+      }
+      effects.splice(i, 1);
+      continue;
+    }
+    const dt = Math.min(0.05, (now - e.last) / 1000);
+    e.last = now;
+    if (e.kind === "burst") {
+      const s = 0.6 + t * 1.6;
+      e.ring.scale.set(s, s, s);
+      e.ring.material.opacity = 0.9 * (1 - t);
+      const arr = e.pts.geometry.attributes.position.array;
+      for (let k = 0; k < e.vel.length; k++) {
+        arr[k * 3] += e.vel[k][0] * dt;
+        arr[k * 3 + 1] += e.vel[k][1] * dt;
+        arr[k * 3 + 2] += e.vel[k][2] * dt;
+        e.vel[k][1] -= 140 * dt;
+      }
+      e.pts.geometry.attributes.position.needsUpdate = true;
+      e.pts.material.opacity = 0.9 * (1 - t);
+    } else {
+      e.sprite.position.y += 70 * dt;
+      e.sprite.material.opacity = 1 - t;
+    }
   }
 }
 
@@ -580,6 +833,10 @@ function startPolling() {
       if (before !== "idle" && data.army?.status === "idle") {
         state.marching = false;
         sfx.play("arrive");
+        if (data.army.pos) {
+          spawnBurst(data.army.pos.x, data.army.pos.y, tok("--color-status-ok"));
+          addShake(4);
+        }
         log(t("wt.table.log.arrived", { x: Math.round(data.army.pos?.x), y: Math.round(data.army.pos?.y) }));
         loadArmy(false).catch(() => {});
       }
@@ -644,6 +901,7 @@ const bus = createIntentBus({
         state.replayError = "";
         state.engageStartedAt = Date.now();
         sfx.play("engage");
+        addShake(3);
         const near = nearestGarrison();
         const data = await api_("POST", "/api/engage", {
           role: ROLE_DEFAULT,
@@ -666,6 +924,13 @@ const bus = createIntentBus({
         });
         state.claimed = true;
         sfx.play(data.replayed ? "click" : "claim");
+        if (!data.replayed && data.reward) {
+          const p = nearestGarrison()?.g?.pos || state.army?.pos;
+          if (p) {
+            spawnToast(t("wt.table.claim.toast", { gold: data.reward.gold ?? 0, exp: data.reward.exp ?? 0 }), p.x, p.y, tok("--color-status-ok"));
+            addShake(3);
+          }
+        }
         state.resultMsg = data.replayed
           ? t("wt.table.claim.replayed")
           : t("wt.table.claim.done", { gold: data.reward?.gold ?? 0, exp: data.reward?.exp ?? 0 });
@@ -717,13 +982,16 @@ function applyReport(data) {
     alive: report.alive,
     reward: data.reward || null,
     winnerCamp: report.winnerCamp,
+    grade: report.grade,
   };
   state.claimed = !!data.claimed;
   state.resultMsg = "";
   state.engageStartedAt = 0;
+  state.replaySkipped = false;
   state.replayError = data.replay_error || "";
   state.replayUrl = data.replay_error ? "" : `/art/experiments/battle3d/index.html?battle=0&t=${Date.now()}`;
   sfx.play(report.winnerCamp === 0 ? "win" : report.winnerCamp === 1 ? "lose" : "click");
+  addShake(report.winnerCamp === 0 ? 8 : 5);
   if (data.replay_error) log(t("wt.table.log.replayError", { error: data.replay_error }));
   if (data.profile) state.profile = data.profile;
 }
@@ -764,7 +1032,7 @@ function openStream(session) {
 
 function handleStream(msg) {
   if (msg.type === "hello") {
-    log(t("wt.table.log.world", { count: msg.stats?.entities ?? 0 }));
+    log(t("wt.table.log.world"));
   } else if (msg.type === "frame") {
     state.frames += 1;
     if (msg.key) {
@@ -794,8 +1062,17 @@ function handleStream(msg) {
 
 // ---------- 渲染循环 ----------
 function tick() {
+  const now = performance.now();
+  if (shake.amp > 0.05) {
+    applyCamera();
+    shake.amp *= 0.86;
+  } else if (shake.amp !== 0) {
+    shake.amp = 0;
+    applyCamera();
+  }
   refreshMarkers();
-  l1.update(performance.now(), camera, host.clientWidth, host.clientHeight);
+  updateEffects(now);
+  l1.update(now, camera, host.clientWidth, host.clientHeight);
   renderer.render(scene, camera);
   requestAnimationFrame(tick);
 }
@@ -828,6 +1105,7 @@ window.__wt = {
   get worldVm() { return lastWorldVm; },
   get worldTable() { return worldTable; },
   get l1() { return l1; },
+  get fx() { return { ...fxStats, shake: shake.amp, hover: !!hoverTarget, path: pathLine.visible }; },
   classify,
   get armyFlag() { return armyFlag; },
   selectArmy,

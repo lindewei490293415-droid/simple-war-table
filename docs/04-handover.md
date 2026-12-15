@@ -148,6 +148,14 @@
    - 实测 `e2e/p1.ps1` PASS：table 900090（战败/123 帧）、lineup 900091（胜/118 帧），
      音效 `played=1`、console/异常为零；`[WT-P1] PASS gold=1240 exp=380`。
 
+19. B2 战争桌反馈 + B4 战报评级/再战/跳过回放（2026-12-15）：
+   - B2：实体形状+黑色轮廓、网格降对比、hover 环/指针、点击实体行军、行军路径线、
+     到达/攻破环+粒子+微震、领奖飘字；`window.__wt.fx` 暴露 bursts/toasts/path/hover/shake；
+   - B4：`battle_core` 增加 `aliveByCamp`/`grade`（S 完胜 / A 大胜 / B 险胜 / C 败退，奖励暂不变）；
+     HUD/lineup 显示「评级」，settled 可再战时按钮「再战」，回放可跳过（simple-ui `cbdfa56`）；
+   - 实测 `e2e/p1.ps1` PASS：table 900094（胜/评级 B/163 帧，路径、到达演出、跳过回放、
+     领奖飘字均触发）、lineup 900095（败/评级 C/80 帧）；`[WT-P1] PASS gold=1500 exp=460`。
+
 ## 2. 当前状态
 
 | 项 | 状态 |
@@ -158,7 +166,7 @@
 | L1 世界标签 | S1~S4 已落地（契约/渲染器/产品投影/G3 e2e，docs/18）；S5 评估完成：不换契约（battle3d 保持回放链自绘 HUD，见 simple-ui docs/18 §8） |
 | 上游 submodule | 已钉（见 `versions.json` / `git submodule status`） |
 | overlay 构建脚本 | 已实现 `build.ps1`（全量 212 Lua；tslua `7.1.0+da9ae99`） |
-| BFF / Web | 登录/world、回放、6v6、布阵/发奖、e2e 均已实现；章节/成长未开始 |
+| BFF / Web | 登录/world、回放、6v6、布阵/发奖、L1 世界名牌、玩家引导/音效、战争桌反馈与战报评级/再战/跳过回放均已实现；章节/成长未开始 |
 
 ## 3. 上游 pin（2026-12-01）
 

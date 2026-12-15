@@ -55,6 +55,7 @@ const state = {
   claimMsg: "",
   replayUrl: "",
   replayError: "",
+  replaySkipped: false,
   msg: "",
   msgTone: null,
 };
@@ -157,7 +158,9 @@ function hintText(screenState) {
     case "pending":
       return t("wt.lineup.hint.pending");
     case "settled":
-      return t("wt.lineup.hint.settled");
+      return state.report?.grade
+        ? t("wt.lineup.hint.settledGrade", { praise: t("wt.praise." + state.report.grade) })
+        : t("wt.lineup.hint.settled");
     default:
       return allPlaced()
         ? t("wt.lineup.hint.placed")
@@ -194,6 +197,7 @@ function viewModel(screenState) {
     claimMsg: state.claimMsg,
     replayUrl: state.replayUrl,
     replayError: state.replayError,
+    replaySkipped: state.replaySkipped,
     busy: state.busy,
     hint: hintText(screenState),
     msg: state.msg,
@@ -237,6 +241,11 @@ function onIntent(name, payload) {
       break;
     case "battle.claim":
       claim();
+      break;
+    case "battle.skipReplay":
+      state.replaySkipped = true;
+      sfx.play("click");
+      render();
       break;
     case "profile.reload":
       loadProfile();
@@ -367,9 +376,11 @@ function applyReport(data) {
     alive: report.alive,
     reward: data.reward || null,
     winnerCamp: report.winnerCamp,
+    grade: report.grade,
   };
   state.claimed = !!data.claimed;
   state.claimMsg = data.claimed ? t("wt.lineup.msg.reportClaimed") : "";
+  state.replaySkipped = false;
   state.replayError = data.replay_error || "";
   state.replayUrl = data.replay_error ? "" : `/art/experiments/battle3d/index.html?battle=0&t=${Date.now()}`;
   sfx.play(report.winnerCamp === 0 ? "win" : report.winnerCamp === 1 ? "lose" : "click");

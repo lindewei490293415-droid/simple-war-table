@@ -19,6 +19,8 @@ export interface ReportUnit {
     alive: boolean;
 }
 
+export type BattleGrade = "S" | "A" | "B" | "C";
+
 export interface ReportSummary {
     battleId: number;
     status: number;
@@ -30,6 +32,10 @@ export interface ReportSummary {
     sources: number[];
     finalHash: string;
     ok: boolean;
+    /** 与 camps 同序的存活数；用于评级/战报亮点（旧调用方可缺省）。 */
+    aliveByCamp?: number[];
+    /** 战报评级（S/A/B/C），由 SummarizeReport 计算；旧调用方可缺省。 */
+    grade?: BattleGrade;
 }
 
 /** Fixed 3+3 roster for P0.4 (sources are above the NPC demo range). */
@@ -256,6 +262,29 @@ export function BuildPlanFromLineup(lineup: LineupUnit[]): SpawnUnit[] {
     return out;
 }
 
+/** 战报评级（只读 summary；奖励不变，评级先用于结果展示与鼓励文案）。 */
+export function GradeFor(report: ReportSummary): BattleGrade {
+    const camps: number[] = report.camps !== undefined ? report.camps : [];
+    const aliveByCamp: number[] = report.aliveByCamp !== undefined ? report.aliveByCamp : [];
+    const ownIdx = camps.indexOf(0);
+    const enemyIdx = camps.indexOf(1);
+    const own = ownIdx >= 0 && ownIdx < aliveByCamp.length ? aliveByCamp[ownIdx] : 0;
+    const enemy = enemyIdx >= 0 && enemyIdx < aliveByCamp.length ? aliveByCamp[enemyIdx] : 0;
+    if (report.winnerCamp === 0) {
+        if (own >= 3 && enemy === 0) {
+            return "S";
+        }
+        if (own >= 2) {
+            return "A";
+        }
+        return "B";
+    }
+    if (report.winnerCamp === 1) {
+        return "C";
+    }
+    return "B";
+}
+
 /** 结算奖励（P0.5 固定表；P3 换成 xlsgen 配置）。 */
 export function RewardFor(report: ReportSummary): BattleReward {
     if (report.winnerCamp === 0) {
@@ -316,7 +345,17 @@ export function SummarizeReport(doc: any): ReportSummary {
         }
         sources[j + 1] = v;
     }
-    return {
+    const aliveByCamp: number[] = [];
+    for (let i = 0; i < camps.length; i++) {
+        let n = 0;
+        for (let k = 0; k < units.length; k++) {
+            if (num(units[k].camp) === camps[i] && units[k].alive === true) {
+                n++;
+            }
+        }
+        aliveByCamp.push(n);
+    }
+    const summary: ReportSummary = {
         battleId: num(doc !== undefined ? doc.battle_id : 0),
         status: num(doc !== undefined ? doc.status : 0),
         winnerCamp: num(doc !== undefined ? doc.winner_camp : 0),
@@ -327,5 +366,8 @@ export function SummarizeReport(doc: any): ReportSummary {
         sources: sources,
         finalHash: doc !== undefined && doc.final_hash !== undefined ? "" + doc.final_hash : "",
         ok: units.length === 6 && camps.length === 2 && sources.length === 6,
+        aliveByCamp: aliveByCamp,
     };
+    summary.grade = GradeFor(summary);
+    return summary;
 }
